@@ -49,15 +49,27 @@ jobs:
           path: coverage_html/
 
   # ─── Job 2: Hardware integration tests ───────────────────────────────────
-  # No bloquea el OTA si el runner no está disponible (continue-on-error).
-  # Solo corre en PRs a main para no retrasar cada push de feature.
+  # Corre las pruebas en una placa de verdad, conectada a un runner propio.
+  #
+  # La variable HARDWARE_RUNNER es la que enciende este trabajo, y hay un motivo
+  # para no dejarlo siempre activo: un trabajo dirigido a un runner propio que no
+  # está conectado no falla, se queda en cola, y GitHub solo lo descarta al cabo
+  # de 24 horas. Mientras tanto el PR aparece detenido. Ni timeout-minutes ni
+  # continue-on-error evitan esa espera: el primero cuenta desde que un runner
+  # recoge el trabajo, y el segundo necesita un fallo que nunca llega.
+  #
+  # Para activarlo: Settings -> Secrets and variables -> Actions -> Variables ->
+  # New repository variable, con nombre HARDWARE_RUNNER y valor true.
   hardware-tests:
     name: Hardware Integration Tests (ESP32-S3)
     runs-on: [self-hosted, ARM64]
     needs: unit-tests
-    if: github.event_name == 'pull_request' && github.base_ref == 'main'
-    continue-on-error: true  # runner offline o tests fallidos no bloquean el merge
-    timeout-minutes: 10      # si el runner no aparece en 10 min, falla limpiamente
+    if: >-
+      github.event_name == 'pull_request' &&
+      github.base_ref == 'main' &&
+      vars.HARDWARE_RUNNER == 'true'
+    continue-on-error: true  # una prueba fallida en la placa no bloquea el merge
+    timeout-minutes: 10      # tope de ejecucion, una vez el runner lo recoge
 
     steps:
       - uses: actions/checkout@v4.2.2
@@ -79,6 +91,14 @@ jobs:
       needs.unit-tests.result == 'success' &&
       (needs.hardware-tests.result == 'success' || needs.hardware-tests.result == 'failure' || needs.hardware-tests.result == 'skipped') &&
       (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
+
+    # El nombre del bucket se sube a variable de entorno del trabajo porque el
+    # contexto secrets no se puede consultar en un if; env si. Con eso los dos
+    # pasos de publicacion se saltan solos mientras el bucket no exista, y quien
+    # hace el codelab del cliente MQTT ve la compilacion en verde aunque todavia
+    # no haya montado el almacenamiento del firmware.
+    env:
+      S3_BUCKET_NAME: ${{ secrets.S3_BUCKET_NAME }}
 
     steps:
       - uses: actions/checkout@v4.2.2
@@ -119,10 +139,15 @@ jobs:
           MQTT_PASSWORD: ${{ secrets.MQTT_PASSWORD }}
           WIFI_SSID: ${{ secrets.WIFI_SSID }}
           WIFI_PASSWORD: ${{ secrets.WIFI_PASSWORD }}
+          # Sin este secret se compila con el certificado de Let's Encrypt que
+          # trae secrets.cpp, que es el del broker del curso. Hace falta solo
+          # para un broker firmado por otra autoridad.
+          ROOT_CA: ${{ secrets.ROOT_CA }}
 
       - name: Upload to S3
+        if: env.S3_BUCKET_NAME != ''
         run: |
-          aws s3 cp .pio/build/esp32dev/firmware.bin s3://${{ secrets.S3_BUCKET_NAME }}/$FIRMWARE_NAME \
+          aws s3 cp .pio/build/esp32dev/firmware.bin s3://$S3_BUCKET_NAME/$FIRMWARE_NAME \
             --content-type application/octet-stream
         env:
           AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
@@ -130,6 +155,7 @@ jobs:
           AWS_DEFAULT_REGION: ${{ secrets.AWS_REGION }}
 
       - name: Publish MQTT OTA message
+        if: env.S3_BUCKET_NAME != ''
         run: |
           pip install paho-mqtt
           python3 -c "import os, json, paho.mqtt.publish as publish; \
@@ -145,11 +171,11 @@ jobs:
             hostname=os.getenv('MQTT_SERVER'), \
             port=int(os.getenv('MQTT_PORT')), \
             auth={ 'username': os.getenv('MQTT_USER'), 'password': os.getenv('MQTT_PASSWORD') } if os.getenv('MQTT_USER') else None, \
-            tls={} if os.getenv('MQTT_TLS', 'false') == 'true' else None \
+            tls={} if int(os.getenv('MQTT_PORT', '1883')) == 8883 else None \
           ); \
           print('OTA message sent')"
         env:
-          DEVICE_TOPIC: dispositivo/device1/ota
+          DEVICE_TOPIC: flota/esp32-s3/ota
           AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
           AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
           AWS_REGION: ${{ secrets.AWS_REGION }}
@@ -158,4 +184,3 @@ jobs:
           MQTT_PORT: ${{ secrets.MQTT_PORT }}
           MQTT_USER: ${{ secrets.MQTT_USER }}
           MQTT_PASSWORD: ${{ secrets.MQTT_PASSWORD }}
-          MQTT_TLS: ${{ secrets.MQTT_TLS }}

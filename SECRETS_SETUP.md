@@ -6,7 +6,7 @@ Este proyecto usa un archivo `.env` local y GitHub Secrets para manejar credenci
 - `COUNTRY`, `STATE`, `CITY`: etiquetas para formar tópicos MQTT.
 - `MQTT_SERVER`, `MQTT_PORT`, `MQTT_USER` (opcional), `MQTT_PASSWORD` (opcional)
 - `WIFI_SSID`, `WIFI_PASSWORD` (solo como valores iniciales; en producción se usa aprovisionamiento por AP y NVS)
-- `ROOT_CA`: certificado raíz PEM en una sola línea con `\n` entre líneas.
+- `ROOT_CA`: certificado raíz PEM en una sola línea con `\n` entre líneas. Se pueden concatenar varios en un mismo valor, uno detrás de otro, cuando el dispositivo tiene que confiar en más de una autoridad.
 
 ### Crear y llenar `.env`
 1) En la raíz del proyecto, crea `.env` y agrega:
@@ -25,7 +25,7 @@ ROOT_CA=-----BEGIN CERTIFICATE-----\nMIIF...\n-----END CERTIFICATE-----
 ```
 
 Notas:
-- `ROOT_CA` debe quedar en una sola línea con `\n` donde corresponda salto de línea. Si no lo agregas se toma por defecto el certificado root de LetsEncrypt.
+- `ROOT_CA` debe quedar en una sola línea con `\n` donde corresponda salto de línea. Si no lo agregas se toma el certificado de Let's Encrypt que trae `src/secrets.cpp`, que es el que firma los certificados del broker del curso. Para comprobar cuál quedó dentro, la compilación lo dice: `[add_env_defines] ROOT_CA tomado del entorno` o `ROOT_CA sin definir`.
 - `WIFI_SSID`/`WIFI_PASSWORD` son opcionales: el dispositivo guarda credenciales en NVS mediante el portal AP.
 
 ### Cómo compilar y subir localmente
@@ -46,13 +46,15 @@ Ve a GitHub → repo → Settings → Secrets and variables → Actions → New 
 Secrets para build (si tu workflow los usa):
 - `COUNTRY`, `STATE`, `CITY`
 - `MQTT_SERVER`, `MQTT_PORT`, `MQTT_USER` (opcional), `MQTT_PASSWORD` (opcional)
-- `ROOT_CA` (opcional si usas CA pública embebida)
+- `ROOT_CA` (opcional; solo si el broker lo firma una autoridad distinta de Let's Encrypt)
 
-Secrets para OTA (usados por `.github/workflows/ota-update.yml`):
+Secrets para OTA (usados por el trabajo `build-and-publish` de `.github/workflows/ci.yml`):
 - `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_REGION`, `S3_BUCKET_NAME`
-- `MQTT_SERVER`, `MQTT_PORT`, `MQTT_USER` (opcional), `MQTT_PASSWORD` (opcional), `MQTT_TLS` (`true`/`false`)
+- `MQTT_SERVER`, `MQTT_PORT`, `MQTT_USER` (opcional), `MQTT_PASSWORD` (opcional)
 
-El workflow compila, sube `firmware_*.bin` a S3 y publica un mensaje MQTT al tópico `OTA_TOPIC` definido en `src/libota.h` (por defecto `dispositivo/device1/ota`).
+El cifrado del aviso OTA se deduce del puerto: con `MQTT_PORT` igual a `8883` se publica sobre TLS. Mientras `S3_BUCKET_NAME` esté vacío, los dos pasos de publicación se omiten.
+
+El workflow compila, sube `firmware_*.bin` a S3 y publica un mensaje MQTT al tópico `OTA_TOPIC` definido en `src/libota.h` (por defecto `flota/esp32-s3/ota`).
 
 ### Buenas prácticas de seguridad
 - No commitees `.env` (está en `.gitignore`).

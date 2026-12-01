@@ -28,7 +28,7 @@
 extern const char* ssid;            //< Cambia por el nombre de tu red WiFi
 extern const char* password;        //< Cambia por la contraseña de tu red WiFi
 void listWiFiNetworks();            //< Función para listar las redes WiFi disponibles
-void startWiFi(const char* hostname);    //< Función para iniciar el servicio de WiFi
+bool startWiFi(const char* hostname);    //< Inicia el WiFi; devuelve si logró conectar
 void checkWiFi();                   //< Función para verificar la conexión a la red WiFi
 bool hasStoredWiFi();               //< Retorna true si hay credenciales WiFi en NVS
 bool saveWiFi(const String &ssid, const String &pwd); //< Guarda credenciales WiFi en NVS

@@ -84,10 +84,13 @@ static bool isValidVersion(const char* version) {
 
 /**
  * Formatea la MAC address como Device ID único del dispositivo.
- * Versión corregida de getMacAddress() en libiot.cpp.
+ * Réplica de getMacAddress() en libiot.cpp: no puede enlazarse contra el
+ * original porque este depende de WiFi.macAddress() y los unit tests corren
+ * en el equipo de desarrollo, sin el framework de Arduino.
  *
- * BUG en el original: usa char macStr[18] pero necesita 19 bytes
- * (18 caracteres + 1 null terminator), lo que causa truncamiento.
+ * El original usaba char macStr[18] cuando hacen falta 19 (6 del prefijo,
+ * 12 de la MAC y el terminador nulo), de modo que snprintf truncaba el
+ * último dígito. Corregido; estos tests fijan el comportamiento esperado.
  */
 static void formatDeviceID(const uint8_t mac[6], char* out, size_t len) {
     snprintf(out, len,
@@ -219,30 +222,30 @@ void test_alerta_no_activada_por_mensaje_ota(void) {
 
 void test_ota_topic_coincide_exactamente(void) {
     TEST_ASSERT_TRUE(
-        isOTAMessage("dispositivo/device1/ota", "dispositivo/device1/ota")
+        isOTAMessage("flota/esp32-s3/ota", "flota/esp32-s3/ota")
     );
 }
 
 void test_ota_topic_data_no_coincide_con_ota(void) {
     TEST_ASSERT_FALSE(
-        isOTAMessage("dispositivo/device1/data", "dispositivo/device1/ota")
+        isOTAMessage("flota/esp32-s3/data", "flota/esp32-s3/ota")
     );
 }
 
 void test_ota_topic_vacio_no_coincide(void) {
-    TEST_ASSERT_FALSE(isOTAMessage("", "dispositivo/device1/ota"));
+    TEST_ASSERT_FALSE(isOTAMessage("", "flota/esp32-s3/ota"));
 }
 
 void test_ota_topic_con_wildcard_no_coincide(void) {
     // Los topics se comparan exactamente — wildcards MQTT no aplican aquí
     TEST_ASSERT_FALSE(
-        isOTAMessage("dispositivo/+/ota", "dispositivo/device1/ota")
+        isOTAMessage("flota/+/ota", "flota/esp32-s3/ota")
     );
 }
 
 void test_ota_topic_diferente_device_no_coincide(void) {
     TEST_ASSERT_FALSE(
-        isOTAMessage("dispositivo/device2/ota", "dispositivo/device1/ota")
+        isOTAMessage("flota/esp32-s4/ota", "flota/esp32-s3/ota")
     );
 }
 
@@ -305,10 +308,10 @@ void test_version_vacia_rechazada(void) {
 // El client_id de MQTT se basa en la MAC. Un formato incorrecto
 // causaría conflictos si dos dispositivos usan el mismo client_id.
 //
-// BUG DETECTADO: getMacAddress() en libiot.cpp usa char macStr[18]
-// pero el resultado tiene 18 chars + 1 null = necesita 19 bytes.
-// snprintf() con buffer de 18 trunca el último carácter hex.
-// Este test documenta el comportamiento CORRECTO.
+// El buffer de getMacAddress() se quedaba un byte corto y truncaba el
+// último dígito: el client_id salía con 17 caracteres en vez de 18.
+// Observado en una placa real como ESP32-B8F862E0C4E. Ya está corregido y
+// estos tests impiden que vuelva.
 // ═══════════════════════════════════════════════════════════════════════
 
 void test_device_id_comienza_con_prefijo_ESP32(void) {

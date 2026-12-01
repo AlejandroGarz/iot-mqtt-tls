@@ -67,7 +67,8 @@ void setup() {
   }
   listWiFiNetworks();       // Paso 2. Lista las redes WiFi disponibles
   delay(1000);              // -- Espera 1 segundo para ver las redes disponibles
-  startDisplay();           // Paso 3. Inicializa la pantalla OLED
+  startI2C();               // Paso 3. Abre el bus I2C; antes que la pantalla
+  startDisplay();           // Paso 4. Inicializa la pantalla OLED, si la hay
   // Si no hay credenciales, iniciar modo provisioning (AP)
   if (!hasWiFiCredentials()) {
     displayConnecting("Modo Configuracion AP");
@@ -82,9 +83,15 @@ void setup() {
   } else {
     displayConnecting(ssid);
   }
-  startWiFi("");            // Paso 5. Inicializa el servicio de WiFi
+  // Paso 5. Inicializa el servicio de WiFi. Si no hay forma de conectar, se
+  // levanta el portal: seguir sin red dejaria el dispositivo mudo y sin salida.
+  if (!startWiFi("")) {
+    displayConnecting("Modo Configuracion AP");
+    startProvisioningAP();
+    return;
+  }
   setupIoT();               // Paso 6. Inicializa el servicio de IoT
-  hora = setTime();         // Paso 7. Ajusta el tiempo del dispositivo con servidores SNTP
+  hora = time(nullptr);     // Paso 7. La hora de referencia; setupIoT ya la sincronizo
   
   // Mostrar version al finalizar inicializacion (reutilizar variable ya declarada arriba)
   Serial.println();

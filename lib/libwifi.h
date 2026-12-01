@@ -5,7 +5,7 @@
 #include <WiFi.h>
 
 // Función para iniciar la conexión WiFi
-void startWiFi(const char* hostname = "");
+bool startWiFi(const char* hostname = "");
 
 // Función para verificar el estado de la conexión WiFi
 void checkWiFi();

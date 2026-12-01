@@ -105,7 +105,9 @@ void checkMQTT() {
  */
 String getMacAddress() {
   uint8_t mac[6];
-  char macStr[18];
+  // "ESP32-" son 6 caracteres, la MAC en hexadecimal son 12 y falta el
+  // terminador nulo: 19 bytes. Con 18 snprintf truncaba el ultimo digito.
+  char macStr[19];
   WiFi.macAddress(mac);
   snprintf(macStr, sizeof(macStr), "ESP32-%02X%02X%02X%02X%02X%02X", 
            mac[0], mac[1], mac[2], mac[3], mac[4], mac[5]);
@@ -178,8 +180,19 @@ void reconnect() {
 /**
  * Función setupIoT que configura el certificado raíz, el servidor MQTT y el puerto
  */
+/**
+ * Abre el bus I2C en los pines configurados.
+ *
+ * Tiene que ejecutarse ANTES de startDisplay(): la biblioteca de la pantalla
+ * abre el bus por su cuenta en los pines de fabrica si lo encuentra cerrado, y
+ * entonces el sensor queda en unos pines y el bus en otros.
+ */
+void startI2C() {
+  Wire.begin(I2C_SDA, I2C_SCL);
+  Serial.printf("Bus I2C en SDA=%d, SCL=%d\n", I2C_SDA, I2C_SCL);
+}
+
 void setupIoT() {
-  Wire.begin();                 //Inicializa el bus I2C: (SDA, SCL)
   espClient.setCACert(root_ca); //Configura el certificado raíz de la autoridad de certificación
   client.setServer(mqtt_server, mqtt_port);   //Configura el servidor MQTT y el puerto seguro
   
@@ -265,8 +278,15 @@ void sendSensorData(float temperatura, float humedad) {
   data += "}";
   char payload[data.length()+1];
   data.toCharArray(payload,data.length()+1);
-  PRINTLN("client id: " + String(client_id) + "\ntopic: " + String(MQTT_TOPIC_PUB) + "\npayload: " + data);
-  client.publish(MQTT_TOPIC_PUB, payload);
+  // Una linea por publicacion, siempre visible: sin ella no hay forma de saber
+  // desde el monitor si el dato salio. El valor de retorno importa, porque
+  // publish() devuelve false en silencio si el mensaje no cabe en el buffer.
+  bool enviado = client.publish(MQTT_TOPIC_PUB, payload);
+  Serial.printf("%s %s %s\n", enviado ? "->" : "x ", MQTT_TOPIC_PUB, payload);
+  if (!enviado) {
+    Serial.printf("   no se pudo publicar; buffer de %u bytes para %u\n",
+                  client.getBufferSize(), (unsigned)strlen(payload) + 2 + strlen(MQTT_TOPIC_PUB));
+  }
 }
 
 

@@ -35,7 +35,8 @@
 /*********** Inicio de parametros configurables por el usuario *********/
 
 // Variables de entorno - se configuran en platformio.ini o .env
-// Los topicos deben tener la estructura: <país>/<estado>/<ciudad>/<usuario>/out
+// Los topicos tienen seis niveles: <país>/<estado>/<ciudad>/<id-dispositivo>/<usuario>/out
+// El id del dispositivo se deriva de la MAC y no viene del .env.
 // NOTA: Estas macros se definen desde el script add_env_defines.py usando variables del .env
 // Si no están definidas, se usan valores por defecto
 #ifndef COUNTRY
@@ -74,7 +75,16 @@
 #define SSID WIFI_SSID
 #define PASSWORD WIFI_PASSWORD
 
-// Certificado raíz - se configura como variable de entorno
+// Certificado raíz de la autoridad en la que confía el dispositivo.
+//
+// Si ROOT_CA está en el entorno al compilar, scripts/add_env_defines.py escribe
+// include/root_ca_env.h con ese valor y define la marca de abajo. Si no, vale
+// el certificado de Let's Encrypt que viene a continuación, que es el que
+// firma los certificados del broker del curso.
+#ifdef ROOT_CA_DESDE_ENTORNO
+#include "root_ca_env.h"
+#endif
+
 #ifndef ROOT_CA
 #define ROOT_CA "-----BEGIN CERTIFICATE-----\n" \
 "MIIFazCCA1OgAwIBAgIRAIIQz7DSQONZRGPgu2OCiwAwDQYJKoZIhvcNAQELBQAw\n" \
@@ -109,7 +119,11 @@
 "-----END CERTIFICATE-----"                     ///< CA vacía por defecto; definir vía .env
 #endif
 
-const char* root_ca = ROOT_CA;
+#ifdef ROOT_CA_DESDE_ENTORNO
+const char* root_ca = ROOT_CA_ENV;   // el del entorno, desde la cabecera generada
+#else
+const char* root_ca = ROOT_CA;       // el de Let's Encrypt, aquí arriba
+#endif
 
 /*********** Fin de parametros configurables por el usuario ***********/
 

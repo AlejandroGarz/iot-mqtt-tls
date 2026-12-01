@@ -32,7 +32,13 @@
 #include <PubSubClient.h>
 
 // Constantes para OTA
-#define OTA_TOPIC "dispositivo/device1/ota"  // Tópico para recibir actualizaciones OTA
+// El aviso de firmware nuevo se dirige a un modelo de placa, no a un dispositivo:
+// un solo mensaje llega a toda la flota que comparte binario. El modelo se puede
+// fijar desde el .env con OTA_MODEL; si no se define, se usa el de esta serie.
+#ifndef OTA_MODEL
+#define OTA_MODEL "esp32-s3"
+#endif
+#define OTA_TOPIC "flota/" OTA_MODEL "/ota"  // Tópico donde se anuncia el firmware nuevo
 #define OTA_BUFFER_SIZE 4096                 // Tamaño del buffer para descargar firmware
 
 // Estructura para pasar datos a la tarea OTA

@@ -110,14 +110,14 @@ unit-tests ───────────────────────
 |---|---|---|---|
 | Push a rama `feature/**` | — no corre | — no corre | — no corre |
 | Push a `develop` | ✓ corre | — omitido | — omitido (no es main) |
-| PR a `main` | ✓ corre | ✓ best-effort con runner self-hosted | — omitido (es PR, no push) |
+| PR a `main` | ✓ corre | ✓ solo si `HARDWARE_RUNNER` vale `true` | — omitido (es PR, no push) |
 | Push a `main` (merge) | ✓ corre | — omitido | ✓ si unit-tests pasó |
 | Tag `v*.*.*` | ✓ corre | — omitido | ✓ si unit-tests pasó |
 
 **Reglas clave:**
 
 - `unit-tests` es el único quality gate obligatorio. Si falla, nada más corre.
-- `hardware-tests` corre solo en PRs a `main` porque requiere un runner self-hosted con ESP32. Si el runner no está disponible, `continue-on-error: true` evita que bloquee el merge.
+- `hardware-tests` corre solo en PRs a `main`, y solo si la variable de repositorio `HARDWARE_RUNNER` vale `true`, porque necesita un runner propio con una ESP32-S3 conectada. Sin esa condición el trabajo no falla cuando el runner está apagado: se queda en cola, y GitHub solo lo descarta al cabo de 24 horas, con el PR detenido mientras tanto. `timeout-minutes` no lo evita, porque empieza a contar cuando un runner recoge el trabajo, y `continue-on-error` tampoco, porque necesita un fallo que nunca llega.
 - `build-and-publish` usa `always()` en su condición `if` para que GitHub Actions evalúe la condición incluso cuando `hardware-tests` está en estado `skipped` (comportamiento por defecto de GitHub: un job con `needs` skipped se omite a menos que use `always()`).
 - El OTA deploy **nunca corre sin que los unit tests hayan pasado**.
 
@@ -131,8 +131,8 @@ Para que el OTA deploy funcione, configura estos secrets en tu repo → Settings
 | `MQTT_PORT` | Puerto (normalmente 8883) |
 | `MQTT_USER` / `MQTT_PASSWORD` | Credenciales MQTT |
 | `WIFI_SSID` / `WIFI_PASSWORD` | Red WiFi de producción |
-| `COUNTRY` / `STATE` / `CITY` | Metadatos del certificado TLS |
-| `S3_BUCKET_NAME` | Bucket S3 para el firmware |
+| `COUNTRY` / `STATE` / `CITY` | Tres primeros niveles del tópico MQTT |
+| `S3_BUCKET_NAME` | Bucket S3 para el firmware. Sin él, los dos pasos de publicación se omiten y la compilación termina en verde |
 | `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY` / `AWS_REGION` | Credenciales AWS |
 
 ### Runner self-hosted (hardware tests en CI)
@@ -163,7 +163,7 @@ git tag v1.2.0
 git push origin v1.2.0
 ```
 
-GitHub Actions compilará el firmware, lo subirá a S3 como `firmware_v1.2.0.bin` y publicará el mensaje MQTT al tópico OTA (`dispositivo/device1/ota`). Los dispositivos suscritos actualizarán automáticamente.
+GitHub Actions compilará el firmware, lo subirá a S3 como `firmware_v1.2.0.bin` y publicará el mensaje MQTT al tópico OTA (`flota/esp32-s3/ota`). Los dispositivos suscritos actualizarán automáticamente.
 
 ---
 

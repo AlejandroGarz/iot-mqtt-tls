@@ -33,11 +33,21 @@
 #include <PubSubClient.h>
 #include <SHTSensor.h>
 
+// Pines del bus I2C. Los de fabrica de la ESP32-S3 son el 8 y el 9, pero en las
+// placas con camara esos pines ya estan ocupados por el modulo. Se fijan desde el
+// .env con I2C_SDA e I2C_SCL cuando la placa lo necesite.
+#ifndef I2C_SDA
+#define I2C_SDA 8                   ///< SDA del bus I2C (sensor y pantalla)
+#endif
+#ifndef I2C_SCL
+#define I2C_SCL 9                   ///< SCL del bus I2C (sensor y pantalla)
+#endif
+
 #define MEASURE_INTERVAL 2          ///< Intervalo en segundos de las mediciones
 #define ALERT_DURATION 60           ///< Duración aproximada en la pantalla de las alertas que se reciban
 
-extern const char* MQTT_TOPIC_PUB; ///< El tópico de publicación debe tener estructura: <país>/<estado>/<ciudad>/<usuario>/out
-extern const char* MQTT_TOPIC_SUB; ///< El tópico de publicación debe tener estructura: <país>/<estado>/<ciudad>/<usuario>/out
+extern const char* MQTT_TOPIC_PUB; ///< Tópico donde el dispositivo publica: <país>/<estado>/<ciudad>/<id-dispositivo>/<usuario>/out
+extern const char* MQTT_TOPIC_SUB; ///< Tópico al que el dispositivo se suscribe: <país>/<estado>/<ciudad>/<id-dispositivo>/<usuario>/in
 extern const char* mqtt_server;     ///< Cambia por la dirección de tu servidor MQTT
 extern const int mqtt_port;         ///< Puerto seguro (TLS)
 extern const char* mqtt_user;       ///< Cambia por tu usuario MQTT
@@ -57,6 +67,7 @@ typedef struct {
   float humidity;
 } SensorData;
 
+void startI2C();                    ///< Abre el bus I2C en los pines configurados. Va antes que la pantalla
 time_t setTime();                   ///< Función setTime que ajusta el tiempo del dispositivo con servidores SNTP
 bool measure(SensorData * data);    ///< Función measure que verifica si ya es momento de hacer las mediciones de las variables
 void reconnect();                   ///< Función que se ejecuta cuando se establece conexión con el servidor MQTT

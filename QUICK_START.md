@@ -39,5 +39,5 @@ set -a && source .env && set +a && pio run
 ## Notas
 
 - El script `build_with_env.py` carga automáticamente las variables del `.env`
-- `ROOT_CA` usa el valor por defecto del código (edita `secrets.cpp` si necesitas cambiarlo)
+- `ROOT_CA` es opcional: sin él se compila con el certificado de Let's Encrypt que trae `secrets.cpp`. Si se define, `scripts/add_env_defines.py` lo escribe en `include/root_ca_env.h` y el firmware usa ese. Admite varios certificados concatenados en un solo valor.
 - Las variables se pasan como defines de compilación, no quedan en el código fuente

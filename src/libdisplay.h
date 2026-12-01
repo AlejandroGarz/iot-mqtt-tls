@@ -35,7 +35,7 @@
 
 extern Adafruit_SSD1306 display; ///< Pantalla OLED vinculada al dispositivo
 
-void startDisplay();                    ///< Vincula la pantalla al dispositivo y asigna el color de texto blanco como predeterminado. 
+bool startDisplay();                    ///< Vincula la pantalla al dispositivo y asigna el color de texto blanco como predeterminado. 
 void displayNoSignal();                 ///< Imprime en la pantalla un mensaje de "No hay señal".
 void displayHeader(time_t now);         ///< Agrega a la pantalla el header con mensaje "IOT Sensors" y en seguida la hora actual
 void displayMeasures(float temp, float humi);  ///< Agrega los valores medidos de temperatura y humedad a la pantalla

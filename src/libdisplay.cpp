@@ -30,12 +30,24 @@ Adafruit_SSD1306 display(SCREEN_WIDTH, SCREEN_HEIGHT, &Wire, -1); // Pantalla OL
  * Vincula la pantalla al dispositivo y asigna el color de texto blanco como predeterminado.
  * Si no es exitosa la vinculación, se muestra un mensaje en consola.
  */
-void startDisplay() {
-  if(!display.begin(SSD1306_SWITCHCAPVCC, 0x3C)) { // Dirección 0x3D para 128x64
-    Serial.println(F("SSD1306 allocation failed"));
-    for(;;); // No continúa si no se puede vincular la pantalla
+bool startDisplay() {
+  // Sondeo previo: begin() solo devuelve false si falla la reserva de memoria,
+  // de modo que "tiene exito" aunque no haya ninguna pantalla conectada. Quien
+  // si contesta la verdad es el propio bus.
+  Wire.beginTransmission(0x3C);
+  if (Wire.endTransmission() != 0) {
+    Serial.println(F("No hay pantalla en 0x3C; se sigue sin ella"));
+    return false;
   }
-  display.setTextColor(SSD1306_WHITE); // Color de texto blanco
+
+  // Los dos false finales: sin reinicio por pin y, sobre todo, sin reabrir el
+  // bus I2C, que ya quedo abierto en los pines correctos por startI2C().
+  if (!display.begin(SSD1306_SWITCHCAPVCC, 0x3C, false, false)) {
+    Serial.println(F("SSD1306: no se pudo reservar el buffer"));
+    return false;
+  }
+  display.setTextColor(SSD1306_WHITE);
+  return true;
 }
 
 /**

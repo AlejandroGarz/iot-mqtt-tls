@@ -77,35 +77,56 @@ String getHostname() {
 /**
  * Inicia el servicio de WiFi e intenta conectarse a la red WiFi específicada en las constantes.
  */
-void startWiFi(const char* hostname) {
-  if (hostname && strlen(hostname) > 0) {
-    WiFi.setHostname(hostname);
-  }
-  
-  String s, p;
-  if (loadWiFiCredentials(s, p)) {
-    Serial.println("Using stored WiFi credentials from NVS");
-    WiFi.begin(s.c_str(), p.c_str());
-  } else {
-    Serial.println("Using built-in WiFi credentials (secrets.cpp)");
-    WiFi.begin(ssid, password);
-  }
-  
-  // Wait for connection
-  int attempts = 0;
-  while (WiFi.status() != WL_CONNECTED && attempts < 20) {
+/**
+ * Espera a que la conexion se establezca. Devuelve si lo consiguio.
+ */
+static bool esperarConexion() {
+  int intentos = 0;
+  while (WiFi.status() != WL_CONNECTED && intentos < 20) {
     delay(500);
     Serial.print(".");
-    attempts++;
+    intentos++;
   }
-  
   if (WiFi.status() == WL_CONNECTED) {
     Serial.println("\nWiFi connected");
     Serial.print("IP address: ");
     Serial.println(WiFi.localIP());
-  } else {
-    Serial.println("\nWiFi connection failed");
+    return true;
   }
+  Serial.println("\nWiFi connection failed");
+  return false;
+}
+
+bool startWiFi(const char* hostname) {
+  if (hostname && strlen(hostname) > 0) {
+    WiFi.setHostname(hostname);
+  }
+
+  String s, p;
+  if (loadWiFiCredentials(s, p)) {
+    Serial.println("Using stored WiFi credentials from NVS");
+    WiFi.begin(s.c_str(), p.c_str());
+    if (esperarConexion()) return true;
+    // Las credenciales guardadas pueden haber envejecido: la red cambio de
+    // nombre o de clave. Sin esta reserva el dispositivo se queda sin red y
+    // la unica salida es el boton de reinicio de fabrica.
+    Serial.println("Las credenciales guardadas no conectaron; se prueban las del firmware");
+    WiFi.disconnect();
+    delay(100);
+  } else {
+    Serial.println("Using built-in WiFi credentials (secrets.cpp)");
+  }
+
+  WiFi.begin(ssid, password);
+  if (!esperarConexion()) return false;
+
+  // Las del firmware funcionaron. Guardarlas evita repetir en cada arranque
+  // los diez segundos que se pierden probando unas credenciales caducadas.
+  if (loadWiFiCredentials(s, p) && s != String(ssid)) {
+    Serial.println("Se guardan las credenciales del firmware para el proximo arranque");
+    saveWiFiCredentials(String(ssid), String(password));
+  }
+  return true;
 }
 
 bool hasStoredWiFi() {
