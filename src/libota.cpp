@@ -111,9 +111,18 @@ void checkOTAUpdate(const char* payload) {
         String currentVersion = getFirmwareVersion();
         Serial.print("Versión actual: ");
         Serial.println(currentVersion);
-        Serial.println("Nueva versión disponible: " + String(version));
+        Serial.println("Versión anunciada: " + String(version));
+
+        // El aviso se publica retenido, de modo que el broker lo entrega otra
+        // vez en cada reconexión. Sin esta comparación el dispositivo volvería
+        // a descargar e instalar el mismo binario en cada arranque, en bucle.
+        if (strcmp(version, "desconocida") != 0 && currentVersion == String(version)) {
+            Serial.println("Ya está instalada: no se hace nada");
+            return;
+        }
+
         Serial.println("URL de actualización: " + String(url));
-        
+
         // Lanza tarea OTA con URL y versión
         startOTATask(url, version);
     } else {
