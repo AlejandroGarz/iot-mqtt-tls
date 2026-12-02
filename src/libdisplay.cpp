@@ -26,6 +26,12 @@
 
 Adafruit_SSD1306 display(SCREEN_WIDTH, SCREEN_HEIGHT, &Wire, -1); // Pantalla OLED vinculada al dispositivo
 
+// Queda en falso mientras no se haya reservado el buffer de la pantalla.
+// Sin esta bandera, dibujar sin pantalla escribe en un puntero nulo: la placa
+// entra en panico (StoreProhibited) y reinicia en bucle, sin forma de
+// recuperarla por aire porque se cae antes de conectarse.
+static bool pantallaLista = false;
+
 /**
  * Vincula la pantalla al dispositivo y asigna el color de texto blanco como predeterminado.
  * Si no es exitosa la vinculación, se muestra un mensaje en consola.
@@ -37,6 +43,7 @@ bool startDisplay() {
   Wire.beginTransmission(0x3C);
   if (Wire.endTransmission() != 0) {
     Serial.println(F("No hay pantalla en 0x3C; se sigue sin ella"));
+    pantallaLista = false;
     return false;
   }
 
@@ -44,9 +51,11 @@ bool startDisplay() {
   // bus I2C, que ya quedo abierto en los pines correctos por startI2C().
   if (!display.begin(SSD1306_SWITCHCAPVCC, 0x3C, false, false)) {
     Serial.println(F("SSD1306: no se pudo reservar el buffer"));
+    pantallaLista = false;
     return false;
   }
   display.setTextColor(SSD1306_WHITE);
+  pantallaLista = true;
   return true;
 }
 
@@ -54,6 +63,8 @@ bool startDisplay() {
  * Imprime en la pantalla un mensaje de "No hay señal".
  */
 void displayNoSignal() {
+  if (!pantallaLista) return;   // sin pantalla no se dibuja
+
   display.clearDisplay(); // Limpia la pantalla
   display.setTextSize(2); // Tamaño de texto 2
   display.setCursor(10, 10); // Posición del cursor
@@ -64,7 +75,9 @@ void displayNoSignal() {
 /**
  * Agrega a la pantalla el header con mensaje "IOT Sensors" y en seguida la hora actual
  */
-void displayHeader(time_t now) {  // Se recibe el tiempo actual como parámetro
+void displayHeader(time_t now) {
+  if (!pantallaLista) return;   // sin pantalla no se dibuja
+  // Se recibe el tiempo actual como parámetro
   display.setTextSize(1);         // Tamaño de texto 1
   // El tipo tiene que ser time_t y no long: en los nucleos nuevos time_t es de
   // 64 bits, y localtime() espera un puntero a ese tipo. Con long la compilacion
@@ -84,6 +97,8 @@ void displayHeader(time_t now) {  // Se recibe el tiempo actual como parámetro
  * Agrega los valores medidos de temperatura y humedad a la pantalla.
  */
 void displayMeasures(float temp, float humi) {
+  if (!pantallaLista) return;   // sin pantalla no se dibuja
+
   display.println("");
   display.print("T: ");
   display.print(temp);  // Se imprime la temperatura
@@ -98,6 +113,8 @@ void displayMeasures(float temp, float humi) {
  * Si el mensaje es OK, se busca mostrarlo centrado.
  */
 void displayMessage(String message) {
+  if (!pantallaLista) return;   // sin pantalla no se dibuja
+
   display.setTextSize(1);     // Tamaño de texto 1
   display.println("\nMsg:");  // Se imprime el mensaje
   display.setTextSize(2);     // Tamaño de texto 2
@@ -115,6 +132,8 @@ void displayMessage(String message) {
  * y luego el nombre de la red a la que se conecta.
  */
 void displayConnecting(String ssid) {
+  if (!pantallaLista) return;   // sin pantalla no se dibuja
+
   display.clearDisplay();      // Limpia la pantalla
   display.setTextSize(1);      // Tamaño de texto 1
   display.println("Conectando a:\n"); 
@@ -127,6 +146,8 @@ void displayConnecting(String ssid) {
  * Se recibe el mensaje, la hora actual, la temperatura y la humedad.
  */
 void displayLoop(String message, time_t now, float temp, float humi) {
+  if (!pantallaLista) return;   // sin pantalla no se dibuja
+
   display.clearDisplay();
   display.setCursor(0,0); 
   displayHeader(now);

@@ -39,10 +39,10 @@
 // placas con camara esos pines ya estan ocupados por el modulo. Se fijan desde el
 // .env con I2C_SDA e I2C_SCL cuando la placa lo necesite.
 #ifndef I2C_SDA
-#define I2C_SDA 8                   ///< SDA del bus I2C (sensor y pantalla)
+#define I2C_SDA 19                  ///< SDA del bus I2C (sensor y pantalla)
 #endif
 #ifndef I2C_SCL
-#define I2C_SCL 9                   ///< SCL del bus I2C (sensor y pantalla)
+#define I2C_SCL 20                  ///< SCL del bus I2C (sensor y pantalla)
 #endif
 
 #define MEASURE_INTERVAL 2          ///< Intervalo en segundos de las mediciones
