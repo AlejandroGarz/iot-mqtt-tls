@@ -82,5 +82,9 @@ jobs:
           DEVICE_TOPIC: flota/esp32-s3/ota
           MQTT_SERVER: ${{ secrets.MQTT_SERVER }}
           MQTT_PORT: ${{ secrets.MQTT_PORT }}
-          MQTT_USER: ${{ secrets.MQTT_USER }}
-          MQTT_PASSWORD: ${{ secrets.MQTT_PASSWORD }}
+          # El aviso no se publica con la identidad del dispositivo. La lista de
+          # accesos del broker solo deja escribir en flota/+/ota al perfil de
+          # servicio; con las credenciales del sensor el broker cierra la
+          # conexion sin contestar y el paso se queda esperando.
+          MQTT_USER: ${{ secrets.OTA_MQTT_USER }}
+          MQTT_PASSWORD: ${{ secrets.OTA_MQTT_PASSWORD }}
