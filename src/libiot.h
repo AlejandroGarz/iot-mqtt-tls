@@ -25,13 +25,15 @@
 #ifndef LIBIOT_H
 #define LIBIOT_H
 
-#include <WiFiClientSecure.h>
-#include <PubSubClient.h>
-#include <time.h>
 #include <Arduino.h>
+// WiFi.h va declarado aqui aunque parezca que sobra. Hasta el nucleo 2.x
+// llegaba de rebote a traves de WiFiClientSecure.h; del 3.x en adelante ya no,
+// y la compilacion falla con "'WiFi' was not declared in this scope".
+#include <WiFi.h>
 #include <WiFiClientSecure.h>
 #include <PubSubClient.h>
 #include <SHTSensor.h>
+#include <time.h>
 
 // Pines del bus I2C. Los de fabrica de la ESP32-S3 son el 8 y el 9, pero en las
 // placas con camara esos pines ya estan ocupados por el modulo. Se fijan desde el

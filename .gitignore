@@ -19,4 +19,6 @@ compile_commands.json
 # Archivos del sistema
 .DS_Store
 Thumbs.db
-\n\n# Cabecera que genera add_env_defines.py con el certificado del entorno\ninclude/root_ca_env.h\n
+
+# Cabecera que genera add_env_defines.py con el certificado del entorno
+include/root_ca_env.h

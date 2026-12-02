@@ -1,0 +1,86 @@
+name: Refrescar el aviso de OTA
+
+# La direccion de descarga va firmada, y AWS no admite firmar por mas de siete
+# dias cuando se firma con las credenciales de un usuario. El aviso queda
+# retenido en el broker, de modo que una placa que encienda mas tarde lo
+# recibe igual; pero si la direccion ya caduco, lo que recibe es un enlace
+# muerto y la actualizacion no ocurre nunca.
+#
+# Este flujo vuelve a firmar la ultima version publicada y republica el aviso
+# cada cinco dias, que deja margen antes de los siete. No compila nada ni sube
+# nada: solo renueva la direccion.
+#
+# Una nota sobre las ejecuciones programadas: GitHub las desactiva solo si el
+# repositorio pasa sesenta dias sin actividad. En un repositorio dormido hay
+# que volver a activarlas a mano, o lanzar este flujo desde la pestaña Actions.
+
+on:
+  schedule:
+    # Dias 1, 6, 11, 16, 21, 26 y 31 de cada mes a las 06:00 UTC. El hueco mas
+    # largo entre dos ejecuciones son seis dias, incluso en los meses de
+    # treinta: siempre por debajo de los siete de la firma.
+    - cron: '0 6 */5 * *'
+  workflow_dispatch:
+
+jobs:
+  refrescar:
+    name: Volver a firmar y republicar
+    runs-on: ubuntu-latest
+
+    # Igual que en ci.yml: el contexto secrets no se puede consultar en un if,
+    # asi que el nombre del bucket se sube a env del trabajo. Sin bucket no hay
+    # nada que refrescar y los pasos se saltan solos.
+    env:
+      S3_BUCKET_NAME: ${{ secrets.S3_BUCKET_NAME }}
+
+    steps:
+      - uses: actions/checkout@v4.2.2
+
+      - name: Buscar la última versión publicada
+        if: env.S3_BUCKET_NAME != ''
+        run: |
+          # Se miran solo las versiones, no las compilaciones de paso: el
+          # prefijo .../dev/ queda fuera. De las que quedan, la mas reciente.
+          clave=$(aws s3api list-objects-v2 \
+            --bucket "$S3_BUCKET_NAME" \
+            --prefix "firmware/esp32-s3/" \
+            --query "reverse(sort_by(Contents[?!contains(Key, '/dev/')], &LastModified))[0].Key" \
+            --output text)
+          if [ -z "$clave" ] || [ "$clave" = "None" ]; then
+            echo "No hay ninguna versión publicada todavía; no hay nada que refrescar."
+            echo "HAY_VERSION=no" >> $GITHUB_ENV
+            exit 0
+          fi
+          version=$(basename "$clave" .bin)
+          echo "Última versión publicada: $version ($clave)"
+          echo "HAY_VERSION=si" >> $GITHUB_ENV
+          echo "FIRMWARE_KEY=$clave" >> $GITHUB_ENV
+          echo "FIRMWARE_VERSION=$version" >> $GITHUB_ENV
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          AWS_DEFAULT_REGION: ${{ secrets.AWS_REGION }}
+
+      - name: Firmar de nuevo la dirección
+        if: env.S3_BUCKET_NAME != '' && env.HAY_VERSION == 'si'
+        run: |
+          url=$(aws s3 presign "s3://$S3_BUCKET_NAME/$FIRMWARE_KEY" --expires-in 604800)
+          echo "::add-mask::$url"
+          echo "FIRMWARE_URL=$url" >> $GITHUB_ENV
+          echo "Dirección firmada de nuevo, ${#url} caracteres, válida siete días"
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          AWS_DEFAULT_REGION: ${{ secrets.AWS_REGION }}
+
+      - name: Republicar el aviso
+        if: env.S3_BUCKET_NAME != '' && env.HAY_VERSION == 'si'
+        run: |
+          pip install 'paho-mqtt==2.2.0'
+          python3 scripts/avisar_ota.py
+        env:
+          DEVICE_TOPIC: flota/esp32-s3/ota
+          MQTT_SERVER: ${{ secrets.MQTT_SERVER }}
+          MQTT_PORT: ${{ secrets.MQTT_PORT }}
+          MQTT_USER: ${{ secrets.MQTT_USER }}
+          MQTT_PASSWORD: ${{ secrets.MQTT_PASSWORD }}

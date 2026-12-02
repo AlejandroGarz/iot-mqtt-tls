@@ -26,6 +26,9 @@
 #define LIBOTA_H
 
 #include <Arduino.h>
+// Por WiFiClient, que se usa al leer el flujo de la descarga. Antes llegaba de
+// rebote con HTTPClient.h; en los nucleos nuevos hay que pedirlo.
+#include <WiFi.h>
 #include <HTTPClient.h>
 #include <Update.h>
 #include <ArduinoJson.h>
@@ -40,6 +43,11 @@
 #endif
 #define OTA_TOPIC "flota/" OTA_MODEL "/ota"  // Tópico donde se anuncia el firmware nuevo
 #define OTA_BUFFER_SIZE 4096                 // Tamaño del buffer para descargar firmware
+
+// Tiempo maximo sin recibir un solo byte antes de dar la descarga por perdida.
+// Sin un tope, un enlace que se corta a media descarga deja la tarea girando
+// para siempre con la particion a medio escribir.
+#define OTA_ESPERA_MAXIMA_MS 15000UL
 
 // Estructura para pasar datos a la tarea OTA
 struct OTAData {

@@ -66,7 +66,13 @@ void displayNoSignal() {
  */
 void displayHeader(time_t now) {  // Se recibe el tiempo actual como parámetro
   display.setTextSize(1);         // Tamaño de texto 1
-  long int milli = now + millis() / 1000; // Se obtiene el tiempo en milisegundos 
+  // El tipo tiene que ser time_t y no long: en los nucleos nuevos time_t es de
+  // 64 bits, y localtime() espera un puntero a ese tipo. Con long la compilacion
+  // falla con "cannot convert 'long int*' to 'const time_t*'".
+  //
+  // La suma no es un error: 'now' es la hora que se leyo una sola vez al
+  // arrancar, y millis()/1000 son los segundos encendidos desde entonces.
+  time_t milli = now + millis() / 1000;
   struct tm* tinfo;               // Estructura para almacenar la información de la hora
   tinfo = localtime(&milli);      // Se obtiene la hora actual
   String hour = String(asctime(tinfo)).substring(11, 19); // Se obtiene la hora en formato hh:mm:ss

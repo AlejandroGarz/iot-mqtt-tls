@@ -165,7 +165,23 @@ void startOTATask(const char* url, const char* version) {
 
 
 /**
- * Función que ejecuta la OTA (en otro hilo)
+ * Suelta la memoria que startOTATask reservo para la tarea.
+ *
+ * Estaba repetida en los cinco caminos de salida de la funcion de abajo, que
+ * es la forma mas comoda de olvidarse de uno.
+ */
+static void liberarDatosOTA(OTAData* datos) {
+    if (datos == NULL) return;
+    free(datos->url);
+    free(datos->version);
+    free(datos);
+}
+
+/**
+ * Descarga el firmware nuevo y lo graba en la particion de reserva.
+ *
+ * Corre en su propia tarea porque la descarga tarda, y el bucle principal
+ * tiene que seguir atendiendo al broker mientras tanto.
  */
 void performOTAUpdateTask(void* parameter) {
     OTAData* otaData = (OTAData*)parameter;
@@ -175,29 +191,58 @@ void performOTAUpdateTask(void* parameter) {
     Serial.println("Iniciando actualización OTA desde: " + String(url));
     Serial.println("Nueva versión: " + String(version));
 
-    HTTPClient http;
-    http.begin(url);
-
-    int httpCode = http.GET();
-    if (httpCode != HTTP_CODE_OK) {
-        Serial.printf("Error HTTP: %d\n", httpCode);
-        http.end();
-        free(otaData->url);
-        free(otaData->version);
-        free(otaData);
+    // Se exige HTTPS. Una actualizacion por HTTP la puede cambiar cualquiera
+    // que este en el camino, y lo que se graba aqui es el programa entero: no
+    // hay nada mas grave que el dispositivo pueda aceptar de un desconocido.
+    if (strncmp(url, "https://", 8) != 0) {
+        Serial.println("La dirección del firmware no es HTTPS; se descarta");
+        liberarDatosOTA(otaData);
         vTaskDelete(NULL);
         return;
     }
 
-    int contentLength = http.getSize();
-    Serial.printf("Tamaño del firmware: %d bytes\n", contentLength);
+    // El mismo certificado raíz con el que se habla al broker. Sin esta línea
+    // la biblioteca acepta cualquier certificado, y entonces el HTTPS solo
+    // cifra: no dice nada de con quién se está hablando.
+    WiFiClientSecure cliente;
+    cliente.setCACert(root_ca);
 
-    if (!Update.begin(contentLength)) {
+    HTTPClient http;
+    if (!http.begin(cliente, url)) {
+        Serial.println("No se pudo abrir la conexión con el almacenamiento");
+        liberarDatosOTA(otaData);
+        vTaskDelete(NULL);
+        return;
+    }
+    http.setFollowRedirects(HTTPC_STRICT_FOLLOW_REDIRECTS);
+
+    int httpCode = http.GET();
+    if (httpCode != HTTP_CODE_OK) {
+        // Un 403 aquí suele significar que el objeto no es legible; un -1, que
+        // la comprobación del certificado falló.
+        Serial.printf("Error HTTP: %d\n", httpCode);
+        http.end();
+        liberarDatosOTA(otaData);
+        vTaskDelete(NULL);
+        return;
+    }
+
+    // getSize devuelve -1 cuando la respuesta viene troceada y el servidor no
+    // anuncia el tamaño. Antes ese -1 se usaba como tope de un bucle con
+    // contador sin signo, de modo que el tope se convertia en un numero
+    // enorme y la descarga no terminaba nunca.
+    int contentLength = http.getSize();
+    bool tamanoConocido = contentLength > 0;
+    if (tamanoConocido) {
+        Serial.printf("Tamaño del firmware: %d bytes\n", contentLength);
+    } else {
+        Serial.println("El servidor no anuncia el tamaño; se descarga hasta que cierre");
+    }
+
+    if (!Update.begin(tamanoConocido ? (size_t)contentLength : UPDATE_SIZE_UNKNOWN)) {
         Serial.println("No hay espacio suficiente para la actualización");
         http.end();
-        free(otaData->url);
-        free(otaData->version);
-        free(otaData);
+        liberarDatosOTA(otaData);
         vTaskDelete(NULL);
         return;
     }
@@ -206,50 +251,62 @@ void performOTAUpdateTask(void* parameter) {
     WiFiClient* stream = http.getStreamPtr();
 
     size_t written = 0;
-    while (written < contentLength) {
-        size_t available = stream->available();
-        if (available) {
-            size_t bytesToRead = min(available, sizeof(buff));
-            size_t bytesRead = stream->readBytes(buff, bytesToRead);
-            
-            if (Update.write(buff, bytesRead) != bytesRead) {
+    unsigned long ultimoByte = millis();
+
+    while (http.connected() && (!tamanoConocido || written < (size_t)contentLength)) {
+        size_t disponible = stream->available();
+        if (disponible) {
+            size_t aLeer = disponible < sizeof(buff) ? disponible : sizeof(buff);
+            size_t leidos = stream->readBytes(buff, aLeer);
+
+            if (Update.write(buff, leidos) != leidos) {
                 Serial.println("Error al escribir en la memoria flash");
+                Update.abort();
                 http.end();
-                free(otaData->url);
-                free(otaData->version);
-                free(otaData);
+                liberarDatosOTA(otaData);
                 vTaskDelete(NULL);
                 return;
             }
-            written += bytesRead;
+            written += leidos;
+            ultimoByte = millis();
+        } else if (millis() - ultimoByte > OTA_ESPERA_MAXIMA_MS) {
+            // Sin este tope, un enlace que se corta a media descarga dejaba la
+            // tarea dando vueltas para siempre, con la particion a medio
+            // escribir y sin que nadie se enterara.
+            Serial.printf("La descarga se quedó sin datos tras %lu s; se aborta\n",
+                          OTA_ESPERA_MAXIMA_MS / 1000);
+            Update.abort();
+            http.end();
+            liberarDatosOTA(otaData);
+            vTaskDelete(NULL);
+            return;
         }
         delay(1);  // respirito para el watchdog
     }
 
-    if (Update.end()) {
-        Serial.println("Actualización completada correctamente");
-        
+    // Con el tamaño conocido se exige que no falte nada; sin él, se da por
+    // terminada la descarga cuando el servidor cierra.
+    if (Update.end(!tamanoConocido)) {
+        Serial.printf("Actualización completada correctamente (%u bytes)\n",
+                      (unsigned)written);
+
         // Guardar la nueva versión en memoria no volátil antes de reiniciar
         Serial.print("Guardando nueva versión en memoria no volátil: ");
         Serial.println(version);
         if (saveFirmwareVersion(String(version))) {
-            Serial.println("✓ Versión guardada correctamente");
+            Serial.println("Versión guardada correctamente");
         } else {
-            Serial.println("⚠ Error al guardar la versión (continuando igualmente)");
+            Serial.println("Error al guardar la versión (continuando igualmente)");
         }
-        
+
         http.end();
-        free(otaData->url);
-        free(otaData->version);
-        free(otaData);
+        liberarDatosOTA(otaData);
         delay(1000);
         ESP.restart();
     } else {
         Serial.println("Error al finalizar la actualización: " + String(Update.errorString()));
         http.end();
-        free(otaData->url);
-        free(otaData->version);
-        free(otaData);
+        liberarDatosOTA(otaData);
         vTaskDelete(NULL);
     }
 }

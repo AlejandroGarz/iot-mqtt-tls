@@ -90,8 +90,22 @@ jobs:
       always() &&
       needs.unit-tests.result == 'success' &&
       (needs.hardware-tests.result == 'success' || needs.hardware-tests.result == 'failure' || needs.hardware-tests.result == 'skipped') &&
-      (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
+      (github.ref == 'refs/heads/main' ||
+       startsWith(github.ref, 'refs/tags/v') ||
+       (github.event_name == 'pull_request' &&
+        github.event.pull_request.head.repo.full_name == github.repository))
 
+    # Este trabajo tambien corre en los PR de este mismo repositorio, y no solo
+    # al integrar. Antes solo compilaba el firmware despues de integrar, de modo
+    # que una rotura de compilacion no se veia hasta que ya estaba en main: paso
+    # el 1 de diciembre de 2026, cuando la plataforma sin fijar trajo un nucleo
+    # nuevo y tres errores con el.
+    #
+    # Se exige que el PR venga de este repositorio y no de una bifurcacion
+    # porque la compilacion necesita los secrets, y GitHub no se los entrega a
+    # un PR que llega de fuera. En una bifurcacion el trabajo se omite, que es
+    # lo que corresponde: quien la haya hecho compila en su maquina.
+    #
     # El nombre del bucket se sube a variable de entorno del trabajo porque el
     # contexto secrets no se puede consultar en un if; env si. Con eso los dos
     # pasos de publicacion se saltan solos mientras el bucket no exista, y quien
@@ -124,8 +138,18 @@ jobs:
             echo "FIRMWARE_VERSION=dev-${DATE}" >> $GITHUB_ENV
           fi
 
-      - name: Set firmware filename
-        run: echo "FIRMWARE_NAME=firmware_${FIRMWARE_VERSION}.bin" >> $GITHUB_ENV
+      # La clave dentro del bucket separa lo que es una version publicada de lo
+      # que es una compilacion de paso. Las de paso cuelgan de .../dev/, que es
+      # el prefijo al que la regla de ciclo de vida del bucket le pone fecha de
+      # caducidad: sin eso, cada integracion en main deja un binario para
+      # siempre.
+      - name: Set firmware object key
+        run: |
+          if [[ "${GITHUB_REF}" == refs/tags/* ]]; then
+            echo "FIRMWARE_KEY=firmware/esp32-s3/${FIRMWARE_VERSION}.bin" >> $GITHUB_ENV
+          else
+            echo "FIRMWARE_KEY=firmware/esp32-s3/dev/${FIRMWARE_VERSION}.bin" >> $GITHUB_ENV
+          fi
 
       - name: Build firmware
         run: platformio run
@@ -144,42 +168,44 @@ jobs:
           # para un broker firmado por otra autoridad.
           ROOT_CA: ${{ secrets.ROOT_CA }}
 
+      # El bucket es privado: no hay ACL ni politica que deje leer nada desde
+      # fuera. Quien descarga lo hace con una direccion firmada, que se genera
+      # en el paso siguiente.
       - name: Upload to S3
-        if: env.S3_BUCKET_NAME != ''
+        if: github.event_name == 'push' && env.S3_BUCKET_NAME != ''
         run: |
-          aws s3 cp .pio/build/esp32dev/firmware.bin s3://$S3_BUCKET_NAME/$FIRMWARE_NAME \
+          aws s3 cp .pio/build/esp32dev/firmware.bin "s3://$S3_BUCKET_NAME/$FIRMWARE_KEY" \
             --content-type application/octet-stream
+          echo "Subido a s3://$S3_BUCKET_NAME/$FIRMWARE_KEY"
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          AWS_DEFAULT_REGION: ${{ secrets.AWS_REGION }}
+
+      # Siete dias es el tope que AWS admite al firmar con las credenciales de
+      # un usuario. Por eso existe el trabajo refrescar-el-aviso: vuelve a
+      # firmar antes de que esta direccion caduque y republica el aviso
+      # retenido, de modo que una placa que estuvo apagada dos semanas se
+      # encuentre un enlace vivo y no uno muerto.
+      - name: Firmar la dirección de descarga
+        if: github.event_name == 'push' && env.S3_BUCKET_NAME != ''
+        run: |
+          url=$(aws s3 presign "s3://$S3_BUCKET_NAME/$FIRMWARE_KEY" --expires-in 604800)
+          echo "::add-mask::$url"
+          echo "FIRMWARE_URL=$url" >> $GITHUB_ENV
+          echo "Dirección firmada, ${#url} caracteres, válida siete días"
         env:
           AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
           AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
           AWS_DEFAULT_REGION: ${{ secrets.AWS_REGION }}
 
       - name: Publish MQTT OTA message
-        if: env.S3_BUCKET_NAME != ''
+        if: github.event_name == 'push' && env.S3_BUCKET_NAME != ''
         run: |
-          pip install paho-mqtt
-          python3 -c "import os, json, paho.mqtt.publish as publish; \
-          url = 'https://{bucket}.s3.{region}.amazonaws.com/{firmware}'.format( \
-            bucket=os.getenv('S3_BUCKET_NAME'), \
-            region=os.getenv('AWS_REGION'), \
-            firmware=os.getenv('FIRMWARE_NAME') \
-          ); \
-          payload = json.dumps({ 'version': os.getenv('FIRMWARE_VERSION'), 'url': url }); \
-          publish.single( \
-            topic=os.getenv('DEVICE_TOPIC'), \
-            payload=payload, \
-            hostname=os.getenv('MQTT_SERVER'), \
-            port=int(os.getenv('MQTT_PORT')), \
-            auth={ 'username': os.getenv('MQTT_USER'), 'password': os.getenv('MQTT_PASSWORD') } if os.getenv('MQTT_USER') else None, \
-            tls={} if int(os.getenv('MQTT_PORT', '1883')) == 8883 else None \
-          ); \
-          print('OTA message sent')"
+          pip install 'paho-mqtt==2.2.0'
+          python3 scripts/avisar_ota.py
         env:
           DEVICE_TOPIC: flota/esp32-s3/ota
-          AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
-          AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
-          AWS_REGION: ${{ secrets.AWS_REGION }}
-          S3_BUCKET_NAME: ${{ secrets.S3_BUCKET_NAME }}
           MQTT_SERVER: ${{ secrets.MQTT_SERVER }}
           MQTT_PORT: ${{ secrets.MQTT_PORT }}
           MQTT_USER: ${{ secrets.MQTT_USER }}
