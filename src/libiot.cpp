@@ -214,11 +214,38 @@ void setupSHT() {
   sht.setAccuracy(SHTSensor::SHT_ACCURACY_MEDIUM); // soportado solo por el SHT3x
 }
 
+/*
+Simulacion de un sensor, para comprobar que imprima
+*/
+bool measure(SensorData * data) {
+  if ((millis() - measureTime) >= MEASURE_INTERVAL * 1000 ) {
+    PRINTLN("\nMidiendo variables...");
+    measureTime = millis();
+    if (sht.readSample()) {
+      data->temperature = sht.getTemperature();
+      data->humidity = sht.getHumidity();
+    } else {
+      // Simulación al no tener el sensor físico SHT21 conectado
+      data->temperature = 25.0 + (random(-15, 25) / 10.0);
+      data->humidity = 65.0 + (random(-50, 80) / 10.0);
+      PRINTLN("Sensor SHT21 no detectado -> usando valores simulados:");
+    }
+    PRINT(" %RH ❖ Humedad: ");
+    PRINTD(data->humidity, 2);
+    PRINT(" %RH ❖ Temperatura: ");
+    PRINTD(data->temperature, 2);
+    PRINTLN(" °C");
+    return true;
+  }
+  return false;
+}
+
 
 /**
  * Verifica si ya es momento de hacer las mediciones de las variables.
  * si ya es tiempo, mide y envía las mediciones.
  */
+/*
 bool measure(SensorData * data) {
   if ((millis() - measureTime) >= MEASURE_INTERVAL * 1000 ) {
     PRINTLN("\nMidiendo variables...");
@@ -239,6 +266,7 @@ bool measure(SensorData * data) {
   }
   return false;
 }
+*/
 
 /**
  * Verifica si ha llegdo alguna alerta al dispositivo.
