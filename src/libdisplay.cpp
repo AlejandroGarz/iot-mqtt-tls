@@ -32,6 +32,12 @@ Adafruit_SSD1306 display(SCREEN_WIDTH, SCREEN_HEIGHT, &Wire, -1); // Pantalla OL
 // recuperarla por aire porque se cae antes de conectarse.
 static bool pantallaLista = false;
 
+// Cierto mientras una actualizacion remota esta descargando. Durante ese rato
+// la pantalla deja de pertenecer al bucle principal: las dos tareas comparten
+// el mismo bus I2C y el mismo buffer, y dibujando a la vez el resultado es una
+// pantalla a medias. Ver displayOTA().
+static bool otaEnCurso = false;
+
 /**
  * Vincula la pantalla al dispositivo y asigna el color de texto blanco como predeterminado.
  * Si no es exitosa la vinculación, se muestra un mensaje en consola.
@@ -147,6 +153,7 @@ void displayConnecting(String ssid) {
  */
 void displayLoop(String message, time_t now, float temp, float humi) {
   if (!pantallaLista) return;   // sin pantalla no se dibuja
+  if (otaEnCurso) return;       // mientras se instala, la pantalla es de la actualizacion
 
   display.clearDisplay();
   display.setCursor(0,0); 
@@ -154,4 +161,45 @@ void displayLoop(String message, time_t now, float temp, float humi) {
   displayMeasures(temp, humi);
   displayMessage(message);
   display.display();
+}
+/**
+ * Muestra el avance de una actualizacion remota: la version que se esta
+ * instalando, el porcentaje descargado y una barra.
+ *
+ * La primera llamada le quita la pantalla al bucle principal y no la devuelve
+ * hasta displayOTAFinalizada(). Sin ese turno exclusivo las medidas y el avance
+ * se pisarian, porque los dibuja una tarea distinta cada uno.
+ */
+void displayOTA(const String& version, int porcentaje) {
+  if (!pantallaLista) return;   // sin pantalla no se dibuja
+
+  otaEnCurso = true;
+
+  if (porcentaje < 0) porcentaje = 0;
+  if (porcentaje > 100) porcentaje = 100;
+
+  display.clearDisplay();
+  display.setCursor(0, 0);
+  display.setTextSize(1);
+  display.println(F("Actualizando a"));
+  display.println(version);
+  display.setTextSize(2);
+  display.print(porcentaje);
+  display.println(F("%"));
+
+  // La barra: el marco completo y el relleno proporcional a lo descargado.
+  const int16_t y = SCREEN_HEIGHT - 12;
+  display.drawRect(0, y, SCREEN_WIDTH, 12, SSD1306_WHITE);
+  display.fillRect(2, y + 2, (int16_t)((SCREEN_WIDTH - 4) * porcentaje / 100), 8,
+                   SSD1306_WHITE);
+
+  display.display();
+}
+
+/**
+ * Devuelve la pantalla al bucle principal cuando la actualizacion termina, sea
+ * porque se instalo o porque fallo.
+ */
+void displayOTAFinalizada() {
+  otaEnCurso = false;
 }

@@ -42,5 +42,7 @@ void displayMeasures(float temp, float humi);  ///< Agrega los valores medidos d
 void displayMessage(String message);    ///< Agrega el mensaje indicado a la pantalla. Si el mensaje es OK, se busca mostrarlo centrado.
 void displayConnecting(String ssid);    ///< Muestra en la pantalla el mensaje de "Connecting to:" y luego el nombre de la red a la que se conecta.
 void displayLoop(String message, time_t now, float temp, float humi); ///< Muestra en la pantalla el mensaje recibido, las medidas de temperatura y humedad.
+void displayOTA(const String& version, int porcentaje); ///< Muestra el avance de una actualizacion remota: version que se instala, porcentaje y barra.
+void displayOTAFinalizada();            ///< Devuelve la pantalla al bucle principal cuando la actualizacion termina, se instale o falle.
 
 #endif /* LIBDISPLAY_H */

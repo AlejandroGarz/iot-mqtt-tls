@@ -25,6 +25,7 @@
 #include <libota.h>
 #include <libiot.h>
 #include <libstorage.h>
+#include <libdisplay.h>
 #include <cstring>
 #include <cstdlib>
 
@@ -32,6 +33,12 @@
 #ifndef FIRMWARE_VERSION
 #define FIRMWARE_VERSION "v1.1.1"
 #endif
+
+// Version que se esta instalando y ultimo porcentaje que se pinto en la
+// pantalla. Viven aqui porque el aviso de progreso de la biblioteca Update
+// espera un puntero a funcion, y una funcion que captura variables no lo es.
+static String versionEnCurso = "";
+static int ultimoPorcentajePintado = -1;
 
 
 /**
@@ -44,8 +51,16 @@ void setupOTA(PubSubClient& client) {
     
     // Inicializa la biblioteca Update
     Update.onProgress([](unsigned int progress, unsigned int total) {
-        // Muestra el progreso de la actualización
-        Serial.printf("Progreso: %u%%\r", (progress * 100) / total);
+        unsigned int porcentaje = total ? (progress * 100) / total : 0;
+        Serial.printf("Progreso: %u%%\r", porcentaje);
+
+        // La pantalla se repinta cada 5 %, no en cada trozo descargado: el bus
+        // I2C es lento y dibujar cerca de mil veces alarga la descarga sin que
+        // nadie note la diferencia.
+        if ((int)porcentaje >= ultimoPorcentajePintado + 5 || porcentaje == 100) {
+            ultimoPorcentajePintado = (int)porcentaje;
+            displayOTA(versionEnCurso, (int)porcentaje);
+        }
     });
     
     // Suscribe al tópico de OTA
@@ -180,6 +195,10 @@ void startOTATask(const char* url, const char* version) {
  * es la forma mas comoda de olvidarse de uno.
  */
 static void liberarDatosOTA(OTAData* datos) {
+    // Por aqui salen los seis caminos de la tarea, el bueno y los cinco malos,
+    // asi que es el sitio donde la pantalla vuelve al bucle principal.
+    displayOTAFinalizada();
+
     if (datos == NULL) return;
     free(datos->url);
     free(datos->version);
@@ -255,6 +274,12 @@ void performOTAUpdateTask(void* parameter) {
         vTaskDelete(NULL);
         return;
     }
+
+    // La pantalla pasa a mostrar el avance. Se pinta el 0 % antes de leer el
+    // primer trozo para que quien mire la placa vea que algo empezo.
+    versionEnCurso = String(version);
+    ultimoPorcentajePintado = -1;
+    displayOTA(versionEnCurso, 0);
 
     uint8_t buff[OTA_BUFFER_SIZE] = { 0 };
     WiFiClient* stream = http.getStreamPtr();
