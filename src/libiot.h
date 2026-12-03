@@ -78,7 +78,7 @@ void setupSHT();                    ///< Función setupSHT que configura el sens
 void checkMQTT();                   ///< Función checkMQTT que verifica si el dispositivo está conectado al broker MQTT y si no lo está, intenta reconectar
 String checkAlert();                ///< Función checkAlert que verifica si ha llegado alguna alerta al dispositivo
 void receivedCallback(char* topic, byte* payload, unsigned int length); ///< Función receivedCallback que se ejecuta cuando llega un mensaje a la suscripción MQTT
-void sendSensorData(float temperatura, float humedad); ///< Función sendSensorData que publica la temperatura y humedad dadas al tópico configurado usando el cliente MQTT
+bool sendSensorData(float temperatura, float humedad); ///< Publica temperatura, humedad y version en el topico configurado. Devuelve si el broker acepto el mensaje
 String getMacAddress();             ///< Función getMacAddress que adquiere la dirección MAC del dispositivo y la retorna en formato de cadena  
 
 #endif /* LIBIOT_H */

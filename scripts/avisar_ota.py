@@ -16,13 +16,19 @@ trabajo termina en verde y la flota nunca se entera. Con QoS 1 se espera la
 confirmacion del broker, y sin confirmacion esto falla y lo dice.
 
 Variables que espera:
-  FIRMWARE_VERSION  la version que se anuncia, por ejemplo v1.2.0
-  FIRMWARE_URL      la direccion firmada desde la que se descarga
-  DEVICE_TOPIC      el canal de la flota, por ejemplo flota/esp32-s3/ota
-  MQTT_SERVER       nombre del broker
-  MQTT_PORT         8883 para TLS
-  MQTT_USER         opcional
-  MQTT_PASSWORD     opcional
+  FIRMWARE_VERSION    la version que se anuncia, por ejemplo v1.2.0
+  FIRMWARE_URL        la direccion firmada desde la que se descarga
+  DEVICE_TOPIC        el canal de la flota, por ejemplo flota/esp32-s3/ota
+  MQTT_SERVER         nombre del broker
+  MQTT_PORT           8883 para TLS
+  MQTT_USER           opcional
+  MQTT_PASSWORD       opcional
+  FIRMWARE_SIGNATURE  opcional: la firma del binario en base64. Sin ella, una
+                      placa que comprueba firmas descarta el aviso
+  OTA_TANDA           opcional: 1 a 10. Limita el anuncio a las primeras tandas
+                      de la flota. Sin la variable, el anuncio es para todas
+  OTA_PRUEBA          opcional: "reversion" pide a la version que llega que se
+                      niegue a confirmarse, para ver la reversion en una placa
 """
 import json
 import os
@@ -37,6 +43,11 @@ import paho.mqtt.client as mqtt
 LIMITE_DE_LA_CARGA = 900
 
 SEGUNDOS_DE_ESPERA = 20
+
+# En cuantas tandas se reparte la flota. Tiene que ser el mismo numero que
+# OTA_TANDAS en src/libota.h: el dispositivo calcula la suya con ese modulo, y
+# si los dos numeros no coinciden el reparto deja de significar lo que dice.
+TANDAS = 10
 
 
 def cliente_mqtt(identificador):
@@ -63,7 +74,39 @@ def principal() -> int:
     usuario = os.environ.get("MQTT_USER") or None
     clave = os.environ.get("MQTT_PASSWORD") or ""
 
-    carga = json.dumps({"version": version, "url": url})
+    aviso = {"version": version, "url": url}
+
+    firma = os.environ.get("FIRMWARE_SIGNATURE", "").strip()
+    if firma:
+        aviso["firma"] = firma
+    else:
+        print("AVISO: se publica sin la firma del binario. Una placa que "
+              "comprueba firmas descartara este anuncio.", file=sys.stderr)
+
+    # La tanda. Un anuncio sin tanda es un anuncio para toda la flota a la vez,
+    # que es justo lo que no conviene hacer con una version recien compilada.
+    tanda = os.environ.get("OTA_TANDA", "").strip()
+    if tanda:
+        try:
+            numero = int(tanda)
+        except ValueError:
+            print(f"OTA_TANDA='{tanda}' no es un numero entero", file=sys.stderr)
+            return 1
+        if not 1 <= numero <= TANDAS:
+            print(f"OTA_TANDA={numero} esta fuera del rango 1..{TANDAS}",
+                  file=sys.stderr)
+            return 1
+        aviso["tanda"] = numero
+
+    prueba = os.environ.get("OTA_PRUEBA", "").strip()
+    if prueba:
+        if prueba != "reversion":
+            print(f"OTA_PRUEBA='{prueba}' no se reconoce; la unica prueba "
+                  f"prevista es 'reversion'", file=sys.stderr)
+            return 1
+        aviso["prueba"] = prueba
+
+    carga = json.dumps(aviso)
     if len(carga) > LIMITE_DE_LA_CARGA:
         print(f"El aviso mide {len(carga)} bytes y el tope son "
               f"{LIMITE_DE_LA_CARGA}: la placa lo descartaria sin avisar.",
@@ -106,7 +149,15 @@ def principal() -> int:
               f"conexión en lugar de contestar.", file=sys.stderr)
         return 1
 
-    print(f"Aviso publicado en {tema}: {version} ({len(carga)} bytes, retenido)")
+    detalles = [f"{len(carga)} bytes", "retenido"]
+    detalles.append("firmado" if firma else "SIN FIRMA")
+    if "tanda" in aviso:
+        detalles.append(f"tanda {aviso['tanda']} de {TANDAS}")
+    else:
+        detalles.append("toda la flota")
+    if "prueba" in aviso:
+        detalles.append(f"prueba: {aviso['prueba']}")
+    print(f"Aviso publicado en {tema}: {version} ({', '.join(detalles)})")
     return 0
 
 

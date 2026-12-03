@@ -37,6 +37,30 @@ SensorData data;  // Estructura para almacenar los datos de temperatura y humeda
 time_t hora;      // Timestamp de la hora actual
 
 /**
+ * Le quita al nucleo de Arduino la decision de confirmar el arranque.
+ *
+ * Es un simbolo debil del nucleo: por omision devuelve falso, y entonces
+ * initArduino() confirma la particion recien instalada antes de que setup()
+ * corra. Eso deja el mecanismo de reversion puesto pero sin efecto, porque
+ * confirma una version que todavia no ha hecho nada.
+ *
+ * Devolviendo cierto, la particion se queda en prueba y quien decide es
+ * otaConfirmarArranque(), mas abajo en el bucle, cuando el dispositivo ya
+ * demostro que mide y publica.
+ *
+ * El extern "C" no es decorativo y cuesta una tarde si falta. El nucleo declara
+ * el simbolo dentro de un archivo .c, de modo que su nombre no lleva el
+ * adorno que el compilador de C++ le pone a los nombres de funcion. Sin el
+ * extern "C" esta definicion produce un simbolo distinto, el debil del nucleo
+ * sobrevive, y Arduino sigue confirmando por su cuenta: el mecanismo parece
+ * implementado y no hace nada. Se comprueba mirando el binario, donde el
+ * simbolo tiene que aparecer como fuerte (T) y no como debil (W):
+ *
+ *   xtensa-esp32s3-elf-nm firmware.elf | grep verifyRollbackLater
+ */
+extern "C" bool verifyRollbackLater() { return true; }
+
+/**
  * Configura el dispositivo para conectarse a la red WiFi y ajusta parametros IoT
  */
 void setup() {
@@ -53,7 +77,12 @@ void setup() {
   Serial.println(firmwareVersion);
   Serial.println("========================================");
   Serial.println();
-  
+
+  // Antes que nada: en que estado quedo este arranque. Si viene en prueba, hay
+  // que confirmarlo mas adelante; y si la version anterior se reverso, aqui se
+  // deja anotado para no volver a instalarla.
+  otaRevisarArranque();
+
   // Factory reset si el botón BOOT (GPIO0) está presionado al arrancar
   pinMode(0, INPUT_PULLUP);
   if (digitalRead(0) == LOW) {
@@ -113,6 +142,14 @@ void loop() {
   String message = checkAlert();                                 // Paso 3. Verifica si hay alertas y las retorna en caso de haberlas
   if(measure(&data)){                                            // Paso 4. Realiza una medición de temperatura y humedad
     displayLoop(message, hora, data.temperature, data.humidity); // Paso 5. Muestra en la pantalla el mensaje recibido, las medidas de temperatura y humedad
-    sendSensorData(data.temperature, data.humidity);             // Paso 6. Envía los datos de temperatura y humedad al servidor MQTT
-  }   
+    bool publicado = sendSensorData(data.temperature, data.humidity); // Paso 6. Envía los datos de temperatura y humedad al servidor MQTT
+    // Paso 7. Si este arranque venia en prueba, acaba de demostrar lo unico
+    // que hay que demostrar: que mide y que lo publica. Se confirma.
+    otaConfirmarArranque(publicado);
+  } else {
+    // Sin medicion no hay nada que demostrar todavia, pero el plazo sigue
+    // corriendo por dentro: un binario que arranca y se conecta no se reversa
+    // por no haber leido el sensor.
+    otaConfirmarArranque(false);
+  }
 }

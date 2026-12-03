@@ -42,6 +42,30 @@ for nombre, tipo in OPCIONALES.items():
 # el primer salto de linea, de modo que un literal en crudo dentro de un
 # "#define" queda sin cerrar. La marca ROOT_CA_DESDE_ENTORNO le dice a
 # secrets.cpp que incluya la cabecera.
+# La clave publica con la que el dispositivo comprueba la firma del binario.
+# Tiene el mismo problema que ROOT_CA y se resuelve igual: es un PEM con saltos
+# de linea, de modo que no cabe en un "-D". Si no se define, vale la que trae
+# libfirma.cpp, que es la del par de claves de esta serie.
+#
+# La clave publica no es un secreto: sirve para comprobar firmas, no para
+# hacerlas. Se puede dejar en el repositorio a la vista. La privada es la que
+# vive en un secret y no sale del flujo de trabajo.
+clave = os.environ.get("OTA_PUBLIC_KEY", "").strip().strip('"')
+if not clave:
+    print("[add_env_defines] OTA_PUBLIC_KEY sin definir; se usa la de libfirma.cpp")
+elif "BEGIN PUBLIC KEY" not in clave:
+    print("[add_env_defines] OTA_PUBLIC_KEY no parece una clave publica PEM; se ignora")
+else:
+    pem_clave = clave.replace("\\n", "\n").strip()
+    destino_clave = os.path.join(env.subst("$PROJECT_INCLUDE_DIR"), "clave_ota_env.h")
+    with open(destino_clave, "w", encoding="utf-8") as f:
+        f.write("// Generado por scripts/add_env_defines.py en cada compilacion.\n")
+        f.write("// No editarlo y no versionarlo.\n")
+        f.write("#pragma once\n")
+        f.write('static const char CLAVE_OTA_ENV[] = R"PEM(' + pem_clave + '\n)PEM";\n')
+    env.Append(CPPDEFINES=["CLAVE_OTA_DESDE_ENTORNO"])
+    print("[add_env_defines] OTA_PUBLIC_KEY tomada del entorno")
+
 ca = os.environ.get("ROOT_CA", "").strip().strip('"')
 if not ca:
     print("[add_env_defines] ROOT_CA sin definir; se usa el de secrets.cpp")

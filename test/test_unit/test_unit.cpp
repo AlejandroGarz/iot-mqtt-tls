@@ -37,12 +37,40 @@
  * Construye el payload JSON que se publica al broker MQTT.
  * Extraída de sendSensorData() en libiot.cpp.
  *
- * Formato de salida: {"temperatura": 25.5, "humedad": 60.3}
+ * Formato de salida:
+ *   {"temperatura": 25.5, "humedad": 60.3, "version": "v1.2.0"}
+ *
+ * La version viaja con cada medicion para que la pregunta "que version corre
+ * cada placa" se pueda responder leyendo el canal de datos, sin esperar a que
+ * ninguna placa se reconecte para contarlo.
  */
-static void buildSensorPayload(float temp, float hum, char* buf, size_t len) {
+static void buildSensorPayload(float temp, float hum, const char* version,
+                               char* buf, size_t len) {
     snprintf(buf, len,
-             "{\"temperatura\": %.1f, \"humedad\": %.1f}",
-             temp, hum);
+             "{\"temperatura\": %.1f, \"humedad\": %.1f, \"version\": \"%s\"}",
+             temp, hum, version);
+}
+
+/**
+ * La tanda que le toca a un dispositivo, sacada del ultimo byte de su MAC.
+ * Extraida de otaTandaDelDispositivo() en libota.cpp.
+ *
+ * El reparto tiene que ser estable: la misma placa cae siempre en la misma
+ * tanda, sin que nadie lleve una lista de que placa va en cual.
+ */
+static int tandaDelDispositivo(const unsigned char mac[6], int tandas) {
+    if (tandas < 1) return 0;
+    return mac[5] % tandas;
+}
+
+/**
+ * Decide si un anuncio dirigido a las primeras "tanda" tandas incluye ya a un
+ * dispositivo al que le toca la tanda "mia". Extraida de checkOTAUpdate().
+ */
+static bool anuncioIncluyeAlDispositivo(int tanda, int mia, int tandas) {
+    if (tanda < 1) tanda = 1;
+    if (tanda > tandas) tanda = tandas;
+    return mia < tanda;
 }
 
 /**
@@ -133,52 +161,125 @@ void tearDown(void) {}
 // ═══════════════════════════════════════════════════════════════════════
 
 void test_payload_tiene_claves_temperatura_y_humedad(void) {
-    char buf[80];
-    buildSensorPayload(25.5f, 60.3f, buf, sizeof(buf));
+    char buf[128];
+    buildSensorPayload(25.5f, 60.3f, "v1.2.0", buf, sizeof(buf));
     TEST_ASSERT_NOT_NULL(strstr(buf, "temperatura"));
     TEST_ASSERT_NOT_NULL(strstr(buf, "humedad"));
 }
 
 void test_payload_es_objeto_json_con_llaves(void) {
-    char buf[80];
-    buildSensorPayload(25.5f, 60.3f, buf, sizeof(buf));
+    char buf[128];
+    buildSensorPayload(25.5f, 60.3f, "v1.2.0", buf, sizeof(buf));
     TEST_ASSERT_EQUAL('{', buf[0]);
     TEST_ASSERT_EQUAL('}', buf[strlen(buf) - 1]);
 }
 
 void test_payload_temperatura_con_un_decimal(void) {
-    char buf[80];
-    buildSensorPayload(25.5f, 60.0f, buf, sizeof(buf));
+    char buf[128];
+    buildSensorPayload(25.5f, 60.0f, "v1.2.0", buf, sizeof(buf));
     TEST_ASSERT_NOT_NULL(strstr(buf, "25.5"));
 }
 
 void test_payload_humedad_con_un_decimal(void) {
-    char buf[80];
-    buildSensorPayload(25.0f, 60.3f, buf, sizeof(buf));
+    char buf[128];
+    buildSensorPayload(25.0f, 60.3f, "v1.2.0", buf, sizeof(buf));
     TEST_ASSERT_NOT_NULL(strstr(buf, "60.3"));
 }
 
 void test_payload_temperatura_negativa_bajo_cero(void) {
     // SHT21 mide desde -40°C — el payload debe manejar negativos
-    char buf[80];
-    buildSensorPayload(-10.0f, 80.0f, buf, sizeof(buf));
+    char buf[128];
+    buildSensorPayload(-10.0f, 80.0f, "v1.2.0", buf, sizeof(buf));
     TEST_ASSERT_NOT_NULL(strstr(buf, "-10.0"));
 }
 
 void test_payload_temperatura_limite_maximo_sht21(void) {
     // Límite superior del SHT21: 125°C
-    char buf[80];
-    buildSensorPayload(125.0f, 100.0f, buf, sizeof(buf));
+    char buf[128];
+    buildSensorPayload(125.0f, 100.0f, "v1.2.0", buf, sizeof(buf));
     TEST_ASSERT_NOT_NULL(strstr(buf, "125.0"));
 }
 
 void test_payload_cabe_en_buffer_mqtt_por_defecto(void) {
     // PubSubClient tiene buffer de 256 bytes por defecto
     // El payload más largo posible: temp=-40.0 hum=100.0
-    char buf[80];
-    buildSensorPayload(-40.0f, 100.0f, buf, sizeof(buf));
+    char buf[128];
+    buildSensorPayload(-40.0f, 100.0f, "v1.2.0", buf, sizeof(buf));
     int len = (int)strlen(buf);
     TEST_ASSERT_LESS_THAN(256, len);
+}
+
+void test_payload_lleva_la_version_del_firmware(void) {
+    char buf[128];
+    buildSensorPayload(25.5f, 60.3f, "v1.2.0", buf, sizeof(buf));
+    TEST_ASSERT_NOT_NULL(strstr(buf, "\"version\": \"v1.2.0\""));
+}
+
+void test_payload_con_version_de_compilacion_de_paso(void) {
+    // Las compilaciones de paso llevan fecha y hora: es la version mas larga
+    // que puede aparecer, y tiene que seguir cabiendo en el buffer del cliente.
+    char buf[128];
+    buildSensorPayload(-40.0f, 100.0f, "dev-2026-12-03_04-55", buf, sizeof(buf));
+    TEST_ASSERT_LESS_THAN(256, (int)strlen(buf));
+    TEST_ASSERT_NOT_NULL(strstr(buf, "dev-2026-12-03_04-55"));
+}
+
+// ═══════════════════════════════════════════════════════════════════════
+// GRUPO 1b: REPARTO EN TANDAS
+// Un anuncio a toda la flota actualiza todas las placas a la vez. Si la
+// version nueva tiene un defecto, se cae la flota entera. El reparto por
+// tandas convierte ese incidente en un susto, siempre que el reparto sea
+// estable y que la ultima tanda incluya de verdad a todo el mundo.
+// ═══════════════════════════════════════════════════════════════════════
+
+void test_tanda_es_estable_para_la_misma_mac(void) {
+    const unsigned char mac[6] = { 0x24, 0x58, 0x7c, 0xe1, 0x4b, 0x27 };
+    TEST_ASSERT_EQUAL_INT(tandaDelDispositivo(mac, 10),
+                          tandaDelDispositivo(mac, 10));
+}
+
+void test_tanda_queda_dentro_del_rango(void) {
+    for (int ultimo = 0; ultimo < 256; ultimo++) {
+        unsigned char mac[6] = { 0x24, 0x58, 0x7c, 0xe1, 0x4b, 0x00 };
+        mac[5] = (unsigned char)ultimo;
+        int tanda = tandaDelDispositivo(mac, 10);
+        TEST_ASSERT_TRUE(tanda >= 0 && tanda < 10);
+    }
+}
+
+void test_tanda_reparte_la_flota_entre_todas(void) {
+    // Con 256 valores posibles del ultimo byte, ninguna de las diez tandas
+    // puede quedar vacia: un reparto que dejara una vacia dejaria sin
+    // actualizar a nadie en ese turno.
+    int cuenta[10] = { 0 };
+    for (int ultimo = 0; ultimo < 256; ultimo++) {
+        unsigned char mac[6] = { 0, 0, 0, 0, 0, 0 };
+        mac[5] = (unsigned char)ultimo;
+        cuenta[tandaDelDispositivo(mac, 10)]++;
+    }
+    for (int i = 0; i < 10; i++) {
+        TEST_ASSERT_GREATER_THAN(0, cuenta[i]);
+    }
+}
+
+void test_primera_tanda_solo_incluye_a_la_primera(void) {
+    TEST_ASSERT_TRUE(anuncioIncluyeAlDispositivo(1, 0, 10));
+    TEST_ASSERT_FALSE(anuncioIncluyeAlDispositivo(1, 1, 10));
+    TEST_ASSERT_FALSE(anuncioIncluyeAlDispositivo(1, 9, 10));
+}
+
+void test_ultima_tanda_incluye_a_toda_la_flota(void) {
+    for (int mia = 0; mia < 10; mia++) {
+        TEST_ASSERT_TRUE(anuncioIncluyeAlDispositivo(10, mia, 10));
+    }
+}
+
+void test_anuncio_sin_tanda_valida_se_acota(void) {
+    // Un aviso con un numero disparatado no debe dejar a nadie fuera ni
+    // adelantar a nadie: se recorta al rango.
+    TEST_ASSERT_TRUE(anuncioIncluyeAlDispositivo(99, 9, 10));
+    TEST_ASSERT_TRUE(anuncioIncluyeAlDispositivo(0, 0, 10));
+    TEST_ASSERT_FALSE(anuncioIncluyeAlDispositivo(0, 1, 10));
 }
 
 // ═══════════════════════════════════════════════════════════════════════
@@ -405,6 +506,15 @@ void setup(void) {
     RUN_TEST(test_payload_temperatura_negativa_bajo_cero);
     RUN_TEST(test_payload_temperatura_limite_maximo_sht21);
     RUN_TEST(test_payload_cabe_en_buffer_mqtt_por_defecto);
+    RUN_TEST(test_payload_lleva_la_version_del_firmware);
+    RUN_TEST(test_payload_con_version_de_compilacion_de_paso);
+
+    RUN_TEST(test_tanda_es_estable_para_la_misma_mac);
+    RUN_TEST(test_tanda_queda_dentro_del_rango);
+    RUN_TEST(test_tanda_reparte_la_flota_entre_todas);
+    RUN_TEST(test_primera_tanda_solo_incluye_a_la_primera);
+    RUN_TEST(test_ultima_tanda_incluye_a_toda_la_flota);
+    RUN_TEST(test_anuncio_sin_tanda_valida_se_acota);
 
     // Grupo 2: Alert detection
     RUN_TEST(test_alerta_detectada_con_prefijo_ALERT);

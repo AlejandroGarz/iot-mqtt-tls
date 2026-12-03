@@ -271,10 +271,16 @@ String checkAlert() {
 /**
  * Publica la temperatura y humedad dadas al tópico configurado usando el cliente MQTT.
  */
-void sendSensorData(float temperatura, float humedad) {
+bool sendSensorData(float temperatura, float humedad) {
   String data = "{";
   data += "\"temperatura\": "+ String(temperatura, 1) +", ";
   data += "\"humedad\": "+ String(humedad, 1);
+  // La version viaja con cada medicion, y no en un mensaje aparte, por dos
+  // razones. Una: la lista de accesos del broker deja a cada dispositivo
+  // publicar en un solo topico, el suyo, de modo que no hay donde poner un
+  // canal de estado sin cambiarla. Dos: asi la respuesta a "que version corre
+  // cada placa" no depende de que la placa se reconecte para contarlo.
+  data += ", \"version\": \""+ getFirmwareVersion() +"\"";
   data += "}";
   char payload[data.length()+1];
   data.toCharArray(payload,data.length()+1);
@@ -287,6 +293,7 @@ void sendSensorData(float temperatura, float humedad) {
     Serial.printf("   no se pudo publicar; buffer de %u bytes para %u\n",
                   client.getBufferSize(), (unsigned)strlen(payload) + 2 + strlen(MQTT_TOPIC_PUB));
   }
+  return enviado;
 }
 
 

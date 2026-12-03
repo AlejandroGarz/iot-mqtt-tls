@@ -22,3 +22,4 @@ Thumbs.db
 
 # Cabecera que genera add_env_defines.py con el certificado del entorno
 include/root_ca_env.h
+include/clave_ota_env.h

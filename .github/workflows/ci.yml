@@ -167,6 +167,46 @@ jobs:
           # trae secrets.cpp, que es el del broker del curso. Hace falta solo
           # para un broker firmado por otra autoridad.
           ROOT_CA: ${{ secrets.ROOT_CA }}
+          # La clave publica con la que el firmware comprueba la firma del
+          # binario. Sin ella el firmware no comprueba firmas y lo advierte en
+          # cada arranque; es la pareja de FIRMWARE_SIGNING_KEY y las dos tienen
+          # que viajar juntas. Puede ir como secret o como variable: no es un
+          # secreto, porque sirve para comprobar firmas y no para hacerlas.
+          OTA_PUBLIC_KEY: ${{ secrets.OTA_PUBLIC_KEY || vars.OTA_PUBLIC_KEY }}
+
+      # La firma del binario. La direccion de descarga tambien va firmada, pero
+      # esa firma dice quien *entrega* el archivo; esta dice quien lo
+      # *construyo*. Son dos preguntas distintas, y si el almacenamiento se ve
+      # comprometido solo la segunda sigue valiendo algo.
+      #
+      # La clave privada no se consulta en el "if" del paso, porque el contexto
+      # secrets no se puede leer ahi. Se comprueba dentro, de modo que el
+      # secret entra en un solo paso y no en el entorno de todo el trabajo.
+      - name: Firmar el binario
+        if: github.event_name == 'push'
+        run: |
+          if [ -z "$FIRMWARE_SIGNING_KEY" ]; then
+            echo "Sin el secret FIRMWARE_SIGNING_KEY: el aviso saldra sin firma"
+            echo "y una placa que comprueba firmas lo descartara."
+            exit 0
+          fi
+          # openssl no toma la clave de una variable de entorno, asi que hay
+          # que escribirla. El archivo se crea sin permisos para nadie mas y se
+          # borra en la misma linea de comandos; el runner se destruye al
+          # terminar el trabajo de todos modos.
+          clave=$(mktemp)
+          chmod 600 "$clave"
+          printf '%s' "$FIRMWARE_SIGNING_KEY" > "$clave"
+          openssl dgst -sha256 -sign "$clave" \
+            -out firmware.sig .pio/build/esp32dev/firmware.bin
+          rm -f "$clave"
+          firma=$(openssl base64 -A -in firmware.sig)
+          echo "FIRMWARE_SIGNATURE=$firma" >> $GITHUB_ENV
+          resumen=$(openssl dgst -sha256 -r .pio/build/esp32dev/firmware.bin | cut -d' ' -f1)
+          echo "Resumen SHA-256 del binario: $resumen"
+          echo "Firma ECDSA P-256: $(wc -c < firmware.sig) bytes en DER, ${#firma} caracteres en base64"
+        env:
+          FIRMWARE_SIGNING_KEY: ${{ secrets.FIRMWARE_SIGNING_KEY }}
 
       # El bucket es privado: no hay ACL ni politica que deje leer nada desde
       # fuera. Quien descarga lo hace con una direccion firmada, que se genera
@@ -177,6 +217,15 @@ jobs:
           aws s3 cp .pio/build/esp32dev/firmware.bin "s3://$S3_BUCKET_NAME/$FIRMWARE_KEY" \
             --content-type application/octet-stream
           echo "Subido a s3://$S3_BUCKET_NAME/$FIRMWARE_KEY"
+          # La firma viaja al bucket al lado del binario, con el mismo nombre
+          # y la extension .sig. Asi el flujo que refresca el aviso no necesita
+          # la clave privada: la lee de ahi. La clave privada se usa en un solo
+          # sitio de todo el sistema, que es el que la hace util.
+          if [ -f firmware.sig ]; then
+            aws s3 cp firmware.sig "s3://$S3_BUCKET_NAME/$FIRMWARE_KEY.sig" \
+              --content-type application/octet-stream
+            echo "Firma subida a s3://$S3_BUCKET_NAME/$FIRMWARE_KEY.sig"
+          fi
         env:
           AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
           AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
@@ -206,6 +255,11 @@ jobs:
           python3 scripts/avisar_ota.py
         env:
           DEVICE_TOPIC: flota/esp32-s3/ota
+          # La tanda con la que arranca el despliegue. Es una variable del
+          # repositorio y no un secret, porque no es un secreto: es el estado
+          # del despliegue, y conviene poder leerlo. Sin la variable, el
+          # anuncio va a toda la flota de una vez.
+          OTA_TANDA: ${{ vars.OTA_TANDA }}
           MQTT_SERVER: ${{ secrets.MQTT_SERVER }}
           MQTT_PORT: ${{ secrets.MQTT_PORT }}
           # El aviso no se publica con la identidad del dispositivo. La lista de

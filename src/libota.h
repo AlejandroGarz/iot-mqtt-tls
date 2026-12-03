@@ -49,10 +49,22 @@
 // para siempre con la particion a medio escribir.
 #define OTA_ESPERA_MAXIMA_MS 15000UL
 
+// En cuantas tandas se reparte la flota. Cada dispositivo cae siempre en la
+// misma, porque sale del ultimo byte de su direccion MAC: no hace falta
+// configurar nada en la placa ni llevar una lista en ningun sitio.
+#define OTA_TANDAS 10
+
+// Plazo para que un arranque en prueba se confirme solo si no logro demostrar
+// que el dispositivo hace su trabajo. Una reversion equivocada cuesta mas que
+// una confirmacion generosa: lo que se quiere atajar es un binario que no
+// arranca, y ese no llega ni a contar el plazo.
+#define OTA_PLAZO_DE_CONFIRMACION_MS 120000UL
+
 // Estructura para pasar datos a la tarea OTA
 struct OTAData {
     char* url;
     char* version;
+    char* firma;
 };
 
 // Funciones para OTA
@@ -60,5 +72,16 @@ void setupOTA(PubSubClient & client);                            // Configuraci�
 void checkOTAUpdate(const char* payload);   // Verifica si hay actualizaciones disponibles
 void performOTAUpdateTask(void* parameter); // Función que ejecuta la OTA (en otro hilo)
 void subscribeToOTATopic(PubSubClient & client);                 // Suscribe al tópico de OTA
-void startOTATask(const char* url, const char* version); // Lanza la tarea OTA en otro núcleo
+void startOTATask(const char* url, const char* version, const char* firma); // Lanza la tarea OTA en otro núcleo
+
+// La tanda que le toca a esta placa, de 0 a OTA_TANDAS-1, sacada de su MAC.
+int otaTandaDelDispositivo();
+
+// Mira, al arrancar, si este arranque esta en periodo de prueba, y si la
+// version anterior volvio sin confirmarse. Va en setup().
+void otaRevisarArranque();
+
+// Confirma el arranque cuando el dispositivo ya demostro que hace su trabajo,
+// o lo reversa si el aviso pidio probar la reversion. Va en loop().
+void otaConfirmarArranque(bool trabajoHecho);
 #endif /* LIBOTA_H */

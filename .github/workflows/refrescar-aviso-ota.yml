@@ -21,6 +21,18 @@ on:
     # treinta: siempre por debajo de los siete de la firma.
     - cron: '0 6 */5 * *'
   workflow_dispatch:
+    # Lanzado a mano, este flujo es ademas la consola del despliegue: es por
+    # donde se adelanta una tanda o se pide una prueba de reversion, sin tocar
+    # el codigo ni volver a compilar nada.
+    inputs:
+      tanda:
+        description: 'Tandas a las que llega el anuncio (1 a 10). Vacio = la variable OTA_TANDA del repositorio'
+        required: false
+        default: ''
+      prueba:
+        description: 'Escribir "reversion" para que la version que llega se niegue a confirmarse'
+        required: false
+        default: ''
 
 jobs:
   refrescar:
@@ -56,6 +68,19 @@ jobs:
           echo "HAY_VERSION=si" >> $GITHUB_ENV
           echo "FIRMWARE_KEY=$clave" >> $GITHUB_ENV
           echo "FIRMWARE_VERSION=$version" >> $GITHUB_ENV
+
+          # La firma del binario se guardo al lado de el cuando se publico.
+          # Este flujo la lee y la vuelve a anunciar tal cual: no firma nada,
+          # de modo que no necesita la clave privada. El binario no cambio, asi
+          # que su firma tampoco.
+          if aws s3 cp "s3://$S3_BUCKET_NAME/$clave.sig" firmware.sig --only-show-errors; then
+            firma=$(openssl base64 -A -in firmware.sig)
+            echo "FIRMWARE_SIGNATURE=$firma" >> $GITHUB_ENV
+            echo "Firma recuperada del bucket: ${#firma} caracteres"
+          else
+            echo "No hay firma guardada para $clave."
+            echo "El aviso saldra sin firma y una placa que las comprueba lo descartara."
+          fi
         env:
           AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
           AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
@@ -80,6 +105,11 @@ jobs:
           python3 scripts/avisar_ota.py
         env:
           DEVICE_TOPIC: flota/esp32-s3/ota
+          # Lo que se escriba al lanzar el flujo a mano manda sobre la variable
+          # del repositorio; si no se escribe nada, vale la variable, que es
+          # donde queda anotado en que punto esta el despliegue.
+          OTA_TANDA: ${{ github.event.inputs.tanda || vars.OTA_TANDA }}
+          OTA_PRUEBA: ${{ github.event.inputs.prueba }}
           MQTT_SERVER: ${{ secrets.MQTT_SERVER }}
           MQTT_PORT: ${{ secrets.MQTT_PORT }}
           # El aviso no se publica con la identidad del dispositivo. La lista de
