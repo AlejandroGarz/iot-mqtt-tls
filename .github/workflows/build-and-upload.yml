@@ -1,0 +1,43 @@
+name: Build & Upload Firmware to S3
+
+on:
+  push:
+    tags:
+      - 'v*' # Se ejecuta automáticamente cuando subes un tag como v1.0.0
+
+jobs:
+  build-and-deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Descargar código
+        uses: actions/checkout@v4
+
+      - name: Configurar Python y PlatformIO
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Instalar PlatformIO
+        run: pip install platformio
+
+      - name: Compilar firmware
+        run: pio run
+
+      - name: Configurar credenciales de AWS
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-region: ${{ secrets.AWS_REGION }}
+
+      - name: Subir binario a S3 y generar URL firmada
+        run: |
+          VERSION=${GITHUB_REF#refs/tags/}
+          BIN_PATH=$(find .pio/build -name "firmware.bin" | head -n 1)
+          S3_URI="s3://${{ secrets.S3_BUCKET }}/firmware/esp32-s3/${VERSION}.bin"
+          
+          aws s3 cp "$BIN_PATH" "$S3_URI"
+          echo "Firmware subido a: $S3_URI"
+          
+          URL=$(aws s3 presign "$S3_URI" --expires-in 604800)
+          echo "URL temporal (7 días): $URL"
