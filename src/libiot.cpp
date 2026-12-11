@@ -232,6 +232,7 @@ void setupSHT() {
  * Verifica si ya es momento de hacer las mediciones de las variables.
  * si ya es tiempo, mide y envía las mediciones.
  */
+/*
 bool measure(SensorData * data) {
   if ((millis() - measureTime) >= MEASURE_INTERVAL * 1000 ) {
     PRINTLN("\nMidiendo variables...");
@@ -249,6 +250,22 @@ bool measure(SensorData * data) {
         Serial.print("Error leyendo la muestra\n");
         return false;
     }
+  }
+  return false;
+}
+*/
+bool measure(SensorData * data) {
+  if ((millis() - measureTime) >= MEASURE_INTERVAL * 1000 ) {
+    PRINTLN("\nMidiendo variables (simuladas)...");
+    measureTime = millis();
+    data->temperature = 28.5 + (random(-15, 16) / 10.0);
+    data->humidity = 52.0 + (random(-25, 26) / 10.0);
+    PRINT("Humedad: ");
+    PRINTD(data->humidity, 2);
+    PRINT(" %RH ❖ Temperatura: ");
+    PRINTD(data->temperature, 2);
+    PRINTLN(" °C");
+    return true;
   }
   return false;
 }
