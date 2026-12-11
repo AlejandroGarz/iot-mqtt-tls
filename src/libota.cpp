@@ -242,9 +242,17 @@ void performOTAUpdateTask(void* parameter) {
         vTaskDelete(NULL);
         return;
     }
-    http.setFollowRedirects(HTTPC_STRICT_FOLLOW_REDIRECTS);
+    http.setFollowRedirects(HTTPC_DISABLE_FOLLOW_REDIRECTS);
+    const char* hdrs[] = {"Location"};
+    http.collectHeaders(hdrs, 1);
 
     int httpCode = http.GET();
+    if (httpCode == HTTP_CODE_TEMPORARY_REDIRECT || httpCode == HTTP_CODE_MOVED_PERMANENTLY || httpCode == HTTP_CODE_FOUND) {
+        String loc = http.header("Location");
+        http.end();
+        http.begin(cliente, loc);
+        httpCode = http.GET();
+    }
     if (httpCode != HTTP_CODE_OK) {
         // Un 403 aquí suele significar que el objeto no es legible; un -1, que
         // la comprobación del certificado falló.
