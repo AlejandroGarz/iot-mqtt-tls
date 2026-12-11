@@ -116,3 +116,5 @@ void loop() {
     sendSensorData(data.temperature, data.humidity);             // Paso 6. Envía los datos de temperatura y humedad al servidor MQTT
   }   
 }
+
+// Demo OTA en vivo - 2026-12-11 02:07:47
